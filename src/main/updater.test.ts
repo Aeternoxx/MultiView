@@ -6,6 +6,8 @@ const available = { ...IDLE_UPDATE_STATE, phase: 'available', version: '1.3.2' }
 describe('nextUpdateState', () => {
   it('reports a newer release without a leading v', () => {
     expect(nextUpdateState(IDLE_UPDATE_STATE, { type: 'available', version: 'v1.3.2' })).toEqual({
+      channel: 'stable',
+      checking: false,
       phase: 'available',
       version: '1.3.2',
       percent: 0,

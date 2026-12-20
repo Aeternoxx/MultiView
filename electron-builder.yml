@@ -1,5 +1,10 @@
 appId: com.aeternoxx.multiview
 productName: MultiView
+publish:
+  provider: github
+  owner: Aeternoxx
+  repo: Multiview
+  channel: latest
 directories:
   buildResources: build
 files:

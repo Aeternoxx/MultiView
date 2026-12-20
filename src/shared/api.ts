@@ -5,6 +5,7 @@ import type {
   Stream,
   StreamWindowPayload,
   StreamWindowUpdate,
+  UpdateChannel,
   UpdateState
 } from './types'
 
@@ -25,7 +26,9 @@ export type MultiviewApi = {
   resetWindowLayout: () => Promise<void>
   exportStreams: (streams: Stream[]) => Promise<boolean>
   importStreams: () => Promise<ImportedStreams | null>
+  getUpdateState: () => Promise<UpdateState | null>
   checkForUpdate: () => Promise<UpdateState | null>
+  setUpdateChannel: (channel: UpdateChannel) => Promise<UpdateState | null>
   installUpdate: () => Promise<void>
   openReleasePage: () => Promise<void>
   onUpdateState: (callback: (state: UpdateState) => void) => () => void

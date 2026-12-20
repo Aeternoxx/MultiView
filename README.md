@@ -62,7 +62,7 @@ npm run dev
 
 ### Releasing
 
-1. Bump `version` in `package.json`, then write the notes as `docs/release-notes/v<version>.md` (copy `TEMPLATE.md`): that file is what the release page shows.
+1. Run `npm version <version> --no-git-tag-version` to update both version files, then write the notes as `docs/release-notes/v<version>.md` (copy `TEMPLATE.md`).
 2. Commit as `Release v<version>: <summary>`, then push and tag:
 
    ```bash
@@ -71,7 +71,9 @@ npm run dev
    git push origin v<version>
    ```
 
-The tag runs the Release workflow: it builds and publishes the installer with its blockmap and `latest.yml`, posts the notes, and trims every release but the three newest to their tags — installers are huge and the updater only reads the newest anyway. Installed copies see the new version within six hours and wait for one click to install it.
+The tag runs the Release workflow. A stable version such as `v1.4.0` is published with `latest.yml`. A numbered beta such as `v1.4.0-beta.1` is published from the branch under test as a GitHub pre-release with `beta.yml`. Push that branch and its tag to publish the beta. The workflow retains the three most recent releases of each channel.
+
+Installed Windows copies check for updates at startup and every six hours. Stable is the default channel. Testers can opt into beta under Settings → Updates and switch back to stable there, including a return to an earlier stable release when needed. A ready installer always requires a click to install.
 
 The [product page](https://aeternoxx.github.io/Multiview/) needs no action here: it reads version, installer and download link from the GitHub API. Only push the `gh-pages` branch when the page itself changes — it is an orphan branch, unrelated to `main`.
 
@@ -155,7 +157,7 @@ npm run dev
 
 ### Publier une version
 
-1. Augmente `version` dans `package.json`, puis écris les notes dans `docs/release-notes/v<version>.md` (copie `TEMPLATE.md`) : c'est ce fichier qui s'affiche sur la page de la release.
+1. Lance `npm version <version> --no-git-tag-version` pour mettre à jour les deux fichiers de version, puis écris les notes dans `docs/release-notes/v<version>.md` (copie `TEMPLATE.md`).
 2. Committe en `Release v<version> : <résumé>`, puis pousse et tague :
 
    ```bash
@@ -164,7 +166,9 @@ npm run dev
    git push origin v<version>
    ```
 
-Le tag déclenche le workflow Release : il compile et publie l'installeur avec son blockmap et `latest.yml`, dépose les notes, et ne garde que les trois releases les plus récentes — les installeurs sont énormes et l'updater ne lit que la dernière. Les copies installées voient la nouvelle version sous six heures et attendent un clic pour l'installer.
+Le tag déclenche le workflow Release. Une version stable comme `v1.4.0` est publiée avec `latest.yml`. Une bêta numérotée comme `v1.4.0-beta.1` est publiée depuis la branche en cours de test comme préversion GitHub avec `beta.yml`. Pousse cette branche et son tag pour publier la bêta. Le workflow conserve les trois dernières releases de chaque canal.
+
+Les copies Windows installées vérifient les mises à jour au démarrage puis toutes les six heures. Le canal stable est sélectionné par défaut. Les testeurs peuvent activer le canal bêta dans Paramètres → Mises à jour et revenir au stable, y compris à une version stable antérieure si nécessaire. L'installation nécessite toujours un clic.
 
 La [page produit](https://aeternoxx.github.io/Multiview/) n'a rien à faire ici : elle lit la version, l'installeur et le lien de téléchargement dans l'API GitHub. Ne pousse la branche `gh-pages` que quand la page elle-même change — c'est une branche isolée, sans lien avec `main`.
 

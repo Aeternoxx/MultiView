@@ -36,6 +36,7 @@ function UpdatePill({ update }: { update: UpdateState }): React.JSX.Element {
     <button
       type="button"
       className={ready ? 'update-pill is-ready' : 'update-pill is-error'}
+      disabled={ready && update.checking}
       onClick={() => void (ready ? window.api.installUpdate() : window.api.openReleasePage())}
       title={tooltip}
     >
@@ -53,6 +54,9 @@ export function Footer({ version, update }: FooterProps): React.JSX.Element {
       <div className="footer-left">
         <strong>MultiView</strong>
         {version && <span className="version">v{version}</span>}
+        {(update?.channel === 'beta' || /-beta(?:\.|$)/.test(version)) && (
+          <span className="version beta-channel">{t('footer.beta')}</span>
+        )}
         {update && update.phase !== 'idle' && <UpdatePill update={update} />}
         <span className="footer-tech">WHEP · WebRTC</span>
       </div>

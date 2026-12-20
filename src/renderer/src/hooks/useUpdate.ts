@@ -11,17 +11,19 @@ export function useUpdate(): UpdateState | null {
 
   useEffect(() => {
     let mounted = true
+    let receivedEvent = false
 
     const unsubscribe = window.api.onUpdateState((next) => {
+      receivedEvent = true
       if (mounted) setState(next)
     })
 
     // Late mounts and offline start-ups: the main process already has a check
     // in flight, this one only asks for the current state.
     void window.api
-      .checkForUpdate()
+      .getUpdateState()
       .then((next) => {
-        if (mounted) setState(next)
+        if (mounted && !receivedEvent) setState(next)
       })
       .catch(() => undefined)
 

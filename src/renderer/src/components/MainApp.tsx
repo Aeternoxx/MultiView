@@ -91,6 +91,7 @@ export function MainApp(): React.JSX.Element {
   const liveGridRef = useRef<HTMLDivElement>(null)
   const pendingFitRef = useRef(false)
   const update = useUpdate()
+  const [updateNotice, setUpdateNotice] = useState('')
 
   const iceServers = useMemo(() => toIceServers(ice), [ice])
 
@@ -844,10 +845,24 @@ export function MainApp(): React.JSX.Element {
         open={settingsOpen}
         ice={ice}
         notice={notice}
+        update={update}
+        updateNotice={updateNotice}
         onClose={() => setSettingsOpen(false)}
         onIceChange={setIce}
         onExport={() => void exportStreams()}
         onImport={() => void importStreams()}
+        onUpdateChannelChange={(channel) => {
+          setUpdateNotice('')
+          void window.api.setUpdateChannel(channel).catch(() => {
+            setUpdateNotice(t('settings.updates.saveFailed'))
+          })
+        }}
+        onCheckUpdate={() => {
+          setUpdateNotice('')
+          void window.api.checkForUpdate().catch(() => {
+            setUpdateNotice(t('settings.updates.failed'))
+          })
+        }}
       />
 
       {pendingRemoval && (

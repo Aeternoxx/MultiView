@@ -14,9 +14,11 @@ import { relaxFetchMetadata } from './network'
 import { flushSettings, resetLayout } from './settings'
 import {
   checkForUpdate,
+  getUpdateState,
   initAutoUpdater,
   installUpdate,
   openReleasePage,
+  setUpdateChannel,
   stopAutoUpdater
 } from './updater'
 import {
@@ -242,8 +244,16 @@ function registerIpcHandlers(): void {
   handle('import-streams', () => importStreams())
 
   handle('check-for-update', () => checkForUpdate())
+  handle('get-update-state', () => getUpdateState())
 
-  handle('install-update', () => {
+  handle('set-update-channel', (event, channel: unknown) => {
+    if (event.sender.id !== getMainWindow()?.webContents.id) return
+    if (channel === 'stable' || channel === 'beta') return setUpdateChannel(channel)
+    return null
+  })
+
+  handle('install-update', (event) => {
+    if (event.sender.id !== getMainWindow()?.webContents.id) return
     // Nothing is ever installed without this click. NSIS then replaces the
     // files under a running process and relaunches it, so the layout must
     // already be on disk rather than waiting for `before-quit`.

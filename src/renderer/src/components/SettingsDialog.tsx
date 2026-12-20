@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import type { UpdateChannel, UpdateState } from '@shared/types'
 import { useI18n } from '../i18n'
 import type { IceConfig } from '../lib/ice'
 import { Icon } from './Icon'
@@ -7,20 +8,28 @@ type SettingsDialogProps = {
   open: boolean
   ice: IceConfig
   notice: string
+  update: UpdateState | null
+  updateNotice: string
   onClose: () => void
   onIceChange: (config: IceConfig) => void
   onExport: () => void
   onImport: () => void
+  onUpdateChannelChange: (channel: UpdateChannel) => void
+  onCheckUpdate: () => void
 }
 
 export function SettingsDialog({
   open,
   ice,
   notice,
+  update,
+  updateNotice,
   onClose,
   onIceChange,
   onExport,
-  onImport
+  onImport,
+  onUpdateChannelChange,
+  onCheckUpdate
 }: SettingsDialogProps): React.JSX.Element | null {
   const { t } = useI18n()
 
@@ -52,6 +61,59 @@ export function SettingsDialog({
             <Icon name="close" size={15} />
           </button>
         </header>
+
+        {update && (
+          <section className="modal-section">
+            <h3>{t('settings.updates.title')}</h3>
+            <label className="modal-field">
+              <span>{t('settings.updates.channel')}</span>
+              <select
+                value={update.channel}
+                onChange={(event) =>
+                  onUpdateChannelChange(event.target.value === 'beta' ? 'beta' : 'stable')
+                }
+              >
+                <option value="stable">{t('settings.updates.stable')}</option>
+                <option value="beta">{t('settings.updates.beta')}</option>
+              </select>
+            </label>
+            <p className="modal-hint">{t('settings.updates.hint')}</p>
+            <div className="modal-actions update-settings-actions">
+              <button
+                className="secondary-button"
+                type="button"
+                disabled={
+                  update.checking || update.phase === 'available' || update.phase === 'downloading'
+                }
+                onClick={onCheckUpdate}
+              >
+                {t('settings.updates.check')}
+              </button>
+              {update.phase === 'ready' && (
+                <button
+                  className="primary-button"
+                  type="button"
+                  disabled={update.checking}
+                  onClick={() => void window.api.installUpdate()}
+                >
+                  {t('footer.updateRestart', { version: update.version })}
+                </button>
+              )}
+            </div>
+            <p className="modal-hint" role="status">
+              {updateNotice ||
+                (update.error
+                  ? t('settings.updates.failed')
+                  : update.checking
+                    ? t('settings.updates.checking')
+                    : update.phase === 'idle'
+                      ? t('settings.updates.current')
+                      : update.phase === 'ready'
+                        ? t('footer.updateRestartHint')
+                        : t('footer.updateHint'))}
+            </p>
+          </section>
+        )}
 
         <section className="modal-section">
           <h3>{t('settings.network.title')}</h3>

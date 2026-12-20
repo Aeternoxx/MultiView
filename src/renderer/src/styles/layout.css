@@ -318,6 +318,11 @@
   font-size: 11px;
 }
 
+.footer .beta-channel {
+  border-color: #9d7c37;
+  color: #e8c47e;
+}
+
 .footer .update-pill {
   display: inline-flex;
   align-items: center;

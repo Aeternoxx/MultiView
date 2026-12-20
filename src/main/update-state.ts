@@ -1,14 +1,25 @@
-import type { UpdateState } from '../shared/types'
+import type { UpdateChannel, UpdateState } from '../shared/types'
 
 /** Manual fallback, always reachable even when the updater is broken. */
-export const RELEASE_PAGE_URL = 'https://github.com/Aeternoxx/Multiview/releases'
+const BETA_RELEASE_PAGE_URL = 'https://github.com/Aeternoxx/Multiview/releases'
+export const RELEASE_PAGE_URL = `${BETA_RELEASE_PAGE_URL}/latest`
 
 export const IDLE_UPDATE_STATE: UpdateState = {
+  channel: 'stable',
+  checking: false,
   phase: 'idle',
   version: '',
   percent: 0,
   releaseUrl: RELEASE_PAGE_URL,
   error: null
+}
+
+export function idleUpdateState(channel: UpdateChannel): UpdateState {
+  return {
+    ...IDLE_UPDATE_STATE,
+    channel,
+    releaseUrl: channel === 'beta' ? BETA_RELEASE_PAGE_URL : RELEASE_PAGE_URL
+  }
 }
 
 /** What the updater reports; kept as data so the machine below stays pure. */
@@ -49,7 +60,7 @@ export function nextUpdateState(current: UpdateState, event: UpdaterEvent): Upda
       // A staged installer outranks a poll: only the user's click may clear it.
       if (current.phase === 'idle' || current.phase === 'ready') return current
 
-      return { ...IDLE_UPDATE_STATE }
+      return idleUpdateState(current.channel)
     }
     case 'progress': {
       if (current.phase === 'ready') return current

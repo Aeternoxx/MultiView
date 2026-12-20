@@ -36,10 +36,14 @@ export type AppState = {
   version: string
 }
 
+export type UpdateChannel = 'stable' | 'beta'
+
 /** Where the auto-updater currently is; drives the footer pill. */
 export type UpdatePhase = 'idle' | 'available' | 'downloading' | 'ready' | 'error'
 
 export type UpdateState = {
+  channel: UpdateChannel
+  checking: boolean
   phase: UpdatePhase
   /** Published version, without the leading `v` (for example `1.2.5`). */
   version: string

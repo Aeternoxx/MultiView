@@ -65,7 +65,8 @@
   font-size: 11px;
 }
 
-.modal-field input {
+.modal-field input,
+.modal-field select {
   width: 100%;
   padding: 9px 10px;
   border: 1px solid #383d49;
@@ -85,6 +86,10 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.update-settings-actions {
+  margin-top: 10px;
 }
 
 .modal-message {
