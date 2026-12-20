@@ -55,4 +55,41 @@ export type UpdateState = {
   error: string | null
 }
 
+export type BroadcastPaths = {
+  obsConfig: string
+  obsInstall: string
+}
+
+export type CaptureWindow = { label: string; value: string }
+
+export type BroadcastPhase =
+  | 'unconfigured'
+  | 'ready'
+  | 'connecting'
+  | 'waiting-capture'
+  | 'live'
+  | 'reconnecting'
+  | 'stopping'
+  | 'error'
+
+export type BroadcastState = {
+  supported: boolean
+  paths: BroadcastPaths
+  busy: boolean
+  configured: boolean
+  phase: BroadcastPhase
+  windows: CaptureWindow[]
+  selected: string | null
+  error: string | null
+  warning: string | null
+  obsVersion: string | null
+  profile: string | null
+  collection: string | null
+}
+
+export type BroadcastCommand =
+  | { type: 'refresh' | 'import' | 'start' | 'stop' }
+  | { type: 'select'; window: string }
+  | { type: 'paths'; paths: BroadcastPaths }
+
 export const STREAM_NAME_MAX_LENGTH = 80

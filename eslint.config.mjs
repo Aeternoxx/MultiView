@@ -7,7 +7,7 @@ import eslintPluginReactRefresh from 'eslint-plugin-react-refresh'
 
 export default defineConfig(
   // docs/site is the hand-written GitHub Pages site, not app source.
-  { ignores: ['**/node_modules', '**/dist', '**/out', '**/docs/site'] },
+  { ignores: ['**/node_modules', '**/dist', '**/out', '**/docs/site', '**/native/miniobs/target'] },
   tseslint.configs.recommended,
   eslintPluginReact.configs.flat.recommended,
   eslintPluginReact.configs.flat['jsx-runtime'],

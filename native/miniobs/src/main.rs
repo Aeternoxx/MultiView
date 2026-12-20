@@ -1,0 +1,441 @@
+mod audio;
+mod obs;
+
+use anyhow::{bail, Context, Result};
+use miniobs::{
+    config::{lock_config, read_json, save_window, Config},
+    import_obs,
+};
+use obs::{find_window, CaptureWindow, Engine};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    fs,
+    io::{self, BufRead, Write},
+    path::{Path, PathBuf},
+    sync::mpsc,
+    time::Duration,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
+};
+
+const PREFIX: &str = "MINIOBS_JSON ";
+
+#[derive(Deserialize)]
+struct Request {
+    id: u64,
+    command: String,
+    window: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct Snapshot {
+    configured: bool,
+    phase: &'static str,
+    windows: Vec<CaptureWindow>,
+    selected: Option<String>,
+    error: Option<String>,
+    warning: Option<String>,
+    obs_version: Option<String>,
+    profile: Option<String>,
+    collection: Option<String>,
+}
+
+struct Session {
+    path: PathBuf,
+    obs_config: PathBuf,
+    obs_install: PathBuf,
+    config: Option<Config>,
+    raw: Value,
+    engine: Option<Engine>,
+    ducking: Option<audio::Ducking>,
+    state: Snapshot,
+}
+
+impl Session {
+    fn new(path: PathBuf, obs_config: PathBuf, obs_install: PathBuf) -> Self {
+        let mut session = Self {
+            path,
+            obs_config,
+            obs_install,
+            config: None,
+            raw: json!({}),
+            engine: None,
+            ducking: None,
+            state: Snapshot {
+                configured: false,
+                phase: "unconfigured",
+                windows: Vec::new(),
+                selected: None,
+                error: None,
+                warning: None,
+                obs_version: None,
+                profile: None,
+                collection: None,
+            },
+        };
+        if session.path.is_file() {
+            if let Err(error) = session.load() {
+                session.state.phase = "error";
+                session.state.error = Some(session.redact(&format!("{error:#}")));
+            }
+        }
+        session
+    }
+
+    fn load(&mut self) -> Result<()> {
+        let mut raw = read_json(&self.path)?;
+        if !raw.is_object() {
+            bail!("Configuration MiniOBS invalide.");
+        }
+        raw["obs_path"] = json!(self.obs_install);
+        let config: Config = serde_json::from_value(raw.clone())?;
+        config.validate()?;
+        self.state.profile = raw["_import"]["profile"].as_str().map(str::to_owned);
+        self.state.collection = raw["_import"]["collection"].as_str().map(str::to_owned);
+        self.state.warning = raw["_import"]["warnings"].as_array().and_then(|warnings| {
+            let text = warnings
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join("\n");
+            (!text.is_empty()).then_some(text)
+        });
+        self.state.configured = true;
+        self.state.phase = "ready";
+        self.config = Some(config);
+        self.raw = raw;
+        Ok(())
+    }
+
+    fn redact(&self, message: &str) -> String {
+        let mut result = message.to_owned();
+        if let Some(config) = &self.config {
+            for value in [&config.stream.server, &config.stream.bearer_token] {
+                if !value.is_empty() {
+                    result = result.replace(value, "[WHIP]");
+                }
+            }
+        }
+        result
+    }
+
+    fn active(&self) -> bool {
+        matches!(
+            self.state.phase,
+            "connecting" | "waiting-capture" | "live" | "reconnecting" | "stopping"
+        )
+    }
+
+    fn ensure_engine(&mut self) -> Result<()> {
+        if self.engine.is_none() {
+            let config = self
+                .config
+                .as_ref()
+                .context("Importez la configuration OBS.")?;
+            let state_path = self.path.with_file_name("state");
+            let engine = Engine::new(config, &state_path)?;
+            self.state.obs_version = Some(engine.version());
+            self.engine = Some(engine);
+        }
+        Ok(())
+    }
+
+    fn refresh(&mut self) -> Result<()> {
+        if self.active() {
+            return Ok(());
+        }
+        if self.config.is_none() {
+            return Ok(());
+        }
+        self.ensure_engine()?;
+        let config = self.config.as_ref().unwrap();
+        let windows = self.engine.as_ref().unwrap().windows()?;
+        let saved = self.state.selected.as_deref().unwrap_or(config.window());
+        self.state.selected = find_window(
+            &windows,
+            saved,
+            config.capture["priority"].as_i64().unwrap_or(2),
+        )
+        .map(|w| w.value.clone());
+        self.state.windows = windows;
+        self.state.phase = "ready";
+        self.state.error = None;
+        Ok(())
+    }
+
+    fn select(&mut self, value: &str) -> Result<()> {
+        if self.active() {
+            bail!("Arrêtez la diffusion avant de changer de capture.");
+        }
+        self.refresh()?;
+        if !self.state.windows.iter().any(|w| w.value == value) {
+            bail!("La fenêtre sélectionnée n'est plus disponible.");
+        }
+        save_window(&self.path, &mut self.raw, value)?;
+        self.config.as_mut().unwrap().capture["window"] = json!(value);
+        self.state.selected = Some(value.to_owned());
+        self.state.error = None;
+        Ok(())
+    }
+
+    fn start(&mut self) -> Result<()> {
+        if self.active() {
+            return Ok(());
+        }
+        self.refresh()?;
+        let selected = self
+            .state
+            .selected
+            .clone()
+            .context("Choisissez une fenêtre disponible.")?;
+        let config = self
+            .config
+            .as_mut()
+            .context("Importez la configuration OBS.")?;
+        save_window(&self.path, &mut self.raw, &selected)?;
+        config.capture["window"] = json!(selected);
+        self.state.warning = None;
+        if config.audio.disable_windows_ducking {
+            match audio::Ducking::disable() {
+                Ok(guard) => self.ducking = Some(guard),
+                Err(error) => self.state.warning = Some(format!("Atténuation Windows : {error}")),
+            }
+        }
+        let engine = self.engine.as_mut().unwrap();
+        if let Err(error) = engine
+            .prepare(config, &selected, true)
+            .and_then(|_| engine.start())
+        {
+            engine.clear();
+            self.ducking = None;
+            return Err(error);
+        }
+        self.state.phase = "connecting";
+        self.state.error = None;
+        Ok(())
+    }
+
+    fn stop(&mut self) {
+        if self.active() {
+            self.state.phase = "stopping";
+            if let Some(engine) = &self.engine {
+                engine.stop();
+            }
+        }
+    }
+
+    fn check(&mut self) -> Result<()> {
+        if self.active() {
+            bail!("Arrêtez la diffusion avant le diagnostic.");
+        }
+        self.refresh()?;
+        let config = self
+            .config
+            .as_ref()
+            .context("Importez la configuration OBS.")?;
+        let engine = self.engine.as_mut().context("Moteur OBS indisponible.")?;
+        let result = engine
+            .prepare(config, "", false)
+            .and_then(|_| engine.check_encoders());
+        engine.clear();
+        result
+    }
+
+    fn tick(&mut self) {
+        if !self.active() {
+            return;
+        }
+        let Some(engine) = self.engine.as_mut() else {
+            return;
+        };
+        if engine.stopped() {
+            let stopping = self.state.phase == "stopping";
+            let error = engine.error();
+            engine.clear();
+            self.ducking = None;
+            self.state.phase = if stopping { "ready" } else { "error" };
+            self.state.error = if stopping {
+                None
+            } else if error.is_empty() {
+                Some("Diffusion interrompue.".into())
+            } else {
+                Some(self.redact(&error))
+            };
+        } else if self.state.phase != "stopping" {
+            self.state.phase = if engine.reconnecting() {
+                "reconnecting"
+            } else if engine.bytes() == 0 {
+                "connecting"
+            } else if engine.captured() {
+                "live"
+            } else {
+                "waiting-capture"
+            };
+        }
+    }
+
+    /// Validate and write before replacing the running worker. The existing
+    /// engine is deliberately left alive so a failed import cannot stop it.
+    fn import(&mut self) -> Result<()> {
+        let _lock = lock_config(&self.path)?;
+        let old = if self.path.is_file() {
+            Some(fs::read(&self.path)?)
+        } else {
+            None
+        };
+        let mut seed = if old.is_some() {
+            read_json(&self.path)?
+        } else {
+            json!({"video": {"framing": "fill"}})
+        };
+        if !seed.is_object() {
+            bail!("Configuration MiniOBS invalide.");
+        }
+        seed["obs_path"] = json!(self.obs_install);
+        let imported = import_obs::import(&self.obs_config, seed)?;
+        let mut value = imported.config;
+        value["_import"] = json!({
+            "profile": imported.profile,
+            "collection": imported.collection,
+            "warnings": imported.warnings
+        });
+        replace_config(&self.path, old.as_deref(), &value)
+    }
+}
+
+fn backup_path(path: &Path, index: usize) -> PathBuf {
+    path.with_file_name(format!("config.{index}.json"))
+}
+
+fn replace_config(path: &Path, old: Option<&[u8]>, value: &Value) -> Result<()> {
+    let staging = path.with_extension("json.update.tmp");
+    let backup = path.with_extension("json.backup.tmp");
+    fs::write(&staging, serde_json::to_string_pretty(value)? + "\n")?;
+    let result = (|| {
+        if let Some(bytes) = old {
+            fs::write(&backup, bytes)?;
+            for index in (0..9).rev() {
+                let source = backup_path(path, index);
+                if source.is_file() {
+                    fs::rename(&source, backup_path(path, index + 1))?;
+                }
+            }
+            fs::rename(&backup, backup_path(path, 0))?;
+        }
+        fs::rename(&staging, path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(staging);
+        let _ = fs::remove_file(backup);
+    }
+    result
+}
+
+fn emit(value: Value) -> Result<()> {
+    // OBS's own diagnostic output may share stdout. The prefix identifies
+    // the protocol messages; native logs are deliberately ignored by Electron.
+    let line = format!("{PREFIX}{}\n", serde_json::to_string(&value)?);
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(line.as_bytes())?;
+    stdout.flush()?;
+    Ok(())
+}
+
+fn pump_messages() {
+    // Keep the worker's native thread responsive to messages from OBS plugins.
+    unsafe {
+        let mut message: MSG = std::mem::zeroed();
+        while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+}
+
+fn run() -> Result<()> {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let path = |name: &str| -> Result<PathBuf> {
+        args.windows(2)
+            .find(|pair| pair[0] == name)
+            .map(|pair| PathBuf::from(&pair[1]))
+            .with_context(|| format!("Argument requis : {name}"))
+    };
+    let mut session = Session::new(
+        path("--config")?,
+        path("--obs-config")?,
+        path("--obs-install")?,
+    );
+    let (sender, receiver) = mpsc::channel::<Request>();
+    std::thread::spawn(move || {
+        for line in io::stdin().lock().lines().map_while(Result::ok) {
+            if let Ok(request) = serde_json::from_str::<Request>(&line) {
+                if sender.send(request).is_err() {
+                    break;
+                }
+            }
+        }
+        // EOF disconnects the channel and releases the engine.
+    });
+    let mut previous = session.state.clone();
+    emit(json!({"type": "state", "state": previous}))?;
+    loop {
+        pump_messages();
+        match receiver.recv_timeout(Duration::from_millis(100)) {
+            Ok(request) => {
+                let shutdown = request.command == "shutdown";
+                let result = match request.command.as_str() {
+                    "status" => Ok(()),
+                    "refresh" => session.refresh(),
+                    "select" => session.select(request.window.as_deref().unwrap_or("")),
+                    "start" => session.start(),
+                    "check" => session.check(),
+                    "stop" => {
+                        session.stop();
+                        Ok(())
+                    }
+                    "import" => session.import(),
+                    "shutdown" => {
+                        session.engine.take();
+                        session.ducking.take();
+                        Ok(())
+                    }
+                    _ => Err(anyhow::anyhow!("Commande MiniOBS inconnue.")),
+                };
+                let error = result
+                    .err()
+                    .map(|error| session.redact(&format!("{error:#}")));
+                if let Some(error) = &error {
+                    if !session.active() {
+                        session.state.phase = "error";
+                    }
+                    session.state.error = Some(error.clone());
+                }
+                emit(
+                    json!({"type": "response", "id": request.id, "state": session.state, "error": error}),
+                )?;
+                if shutdown {
+                    break;
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        session.tick();
+        if session.state != previous {
+            previous = session.state.clone();
+            emit(json!({"type": "state", "state": previous}))?;
+        }
+    }
+    Ok(())
+}
+
+fn main() {
+    if let Err(error) = run() {
+        let _ = emit(json!({"type": "fatal", "error": format!("{error:#}")}));
+        std::process::exit(1);
+    }
+}

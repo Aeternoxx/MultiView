@@ -1,5 +1,6 @@
 out
 dist
+native/miniobs/target
 # Static GitHub Pages site: hand-written HTML/CSS/JS, not app source.
 docs/site
 pnpm-lock.yaml

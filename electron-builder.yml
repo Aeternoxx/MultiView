@@ -10,6 +10,8 @@ directories:
 files:
   - '!**/.vscode/*'
   - '!src/*'
+  - '!native/**'
+  - '!scripts/**'
   # Release notes belong on the release page, not inside the packaged app.
   - '!docs/**'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
@@ -22,6 +24,9 @@ asarUnpack:
 win:
   executableName: MultiView
   icon: build/icon.ico
+  extraResources:
+    - from: native/miniobs/target/release/miniobs-worker.exe
+      to: miniobs/miniobs-worker.exe
   # One artifact only: it is what the in-app updater knows how to replace, and
   # the per-user one-click install below needs no administrator rights.
   target:
