@@ -104,6 +104,7 @@ export function StreamCard({
     // Presence is unknown while the stream is playing; never reuse a probe
     // result from before playback when the tile stops again.
     invalidateProbeCache(stream.url)
+    setAvailability(stream.url, 'checking')
   }, [stream.url])
 
   const [hasVideo, setHasVideo] = useState(false)

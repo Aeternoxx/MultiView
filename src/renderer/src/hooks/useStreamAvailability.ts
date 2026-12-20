@@ -45,6 +45,7 @@ export function useStreamAvailability({
 
   useEffect(() => {
     if (!enabled) return
+    setAvailability(url, 'checking')
 
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -65,8 +66,9 @@ export function useStreamAvailability({
         return
       }
 
+      setAvailability(url, 'checking')
       const online = await probeStreamCached(url, iceRef.current)
-      if (cancelled) return
+      if (cancelled || online === null) return
 
       setAvailability(url, online ? 'online' : 'offline')
       schedule(online ? ONLINE_INTERVAL_MS : OFFLINE_INTERVAL_MS)

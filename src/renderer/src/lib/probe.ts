@@ -6,7 +6,7 @@ const CACHE_TTL_MS = 20_000
 type CacheEntry = { result: boolean; checkedAt: number }
 
 const cache = new Map<string, CacheEntry>()
-const inFlight = new Map<string, Promise<boolean>>()
+const inFlight = new Map<string, Promise<boolean | null>>()
 const generations = new Map<string, number>()
 
 function generationOf(url: string): number {
@@ -79,7 +79,7 @@ export async function probeStreamCached(
   url: string,
   iceServers: RTCIceServer[],
   maxAgeMs = CACHE_TTL_MS
-): Promise<boolean> {
+): Promise<boolean | null> {
   const hit = cache.get(url)
   if (hit && Date.now() - hit.checkedAt < maxAgeMs) return hit.result
 
@@ -92,10 +92,11 @@ export async function probeStreamCached(
     .then((result) => {
       // An invalidation happened while this probe was running: its result is
       // already stale, so do not cache it.
-      if (generationOf(url) === generation) cache.set(url, { result, checkedAt: Date.now() })
+      if (generationOf(url) !== generation) return null
+      cache.set(url, { result, checkedAt: Date.now() })
       return result
     })
-    .catch(() => false)
+    .catch(() => (generationOf(url) === generation ? false : null))
     .finally(() => {
       // A newer probe may have replaced this one after an invalidation.
       if (inFlight.get(url) === promise) inFlight.delete(url)
@@ -114,10 +115,7 @@ export function invalidateProbeCache(url: string): void {
 }
 
 export function clearProbeCache(): void {
+  for (const url of inFlight.keys()) generations.set(url, generationOf(url) + 1)
   cache.clear()
   inFlight.clear()
-
-  for (const url of generations.keys()) {
-    generations.set(url, generationOf(url) + 1)
-  }
 }
