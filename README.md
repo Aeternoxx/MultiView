@@ -33,7 +33,7 @@ A [product page](https://aeternoxx.github.io/Multiview/) presents the same conte
 
 ### Broadcast your own stream
 
-On Windows x64, install OBS Studio 33 and configure its active profile for WHIP with one visible Game Capture source targeting a specific window. Open the **Broadcast** tab in MultiView, confirm the two OBS folders, import the configuration, select your game and start broadcasting. Switching to Live keeps the broadcast running. The imported profile and its credentials are stored in the user's MultiView data folder.
+On Windows x64, install OBS Studio 33 and configure a WHIP profile and scene collection with one visible Game Capture source targeting a specific window. Open the **Broadcast** tab in MultiView, confirm the two OBS folders, select the profile and scene collection, import the configuration and select your game. Enable the optional local preview to check the capture before broadcasting, or switch to WHEP to monitor the stream received from the server. Both previews are muted by default. Switching to Live keeps the broadcast running. The imported profile and its credentials are stored in the user's MultiView data folder.
 
 ### Low latency tips
 
@@ -133,7 +133,7 @@ Une [page produit](https://aeternoxx.github.io/Multiview/) reprend le même cont
 
 ### Diffuser ton propre flux
 
-Sous Windows x64, installe OBS Studio 33 et configure son profil actif pour WHIP avec une source visible de capture de jeu ciblant une fenêtre spécifique. Ouvre l'onglet **Diffusion** de MultiView, vérifie les deux dossiers OBS, importe la configuration, sélectionne ton jeu et démarre la diffusion. Tu peux ensuite passer dans Live tout en continuant de diffuser. Le profil importé et ses identifiants sont conservés dans le dossier utilisateur de MultiView.
+Sous Windows x64, installe OBS Studio 33 et configure un profil WHIP et une collection de scènes avec une source visible de capture de jeu ciblant une fenêtre spécifique. Ouvre l'onglet **Diffusion** de MultiView, vérifie les deux dossiers OBS, sélectionne le profil et la collection, importe la configuration et sélectionne ton jeu. Active l'aperçu local facultatif pour vérifier la capture avant de diffuser, ou passe au retour WHEP pour vérifier le flux reçu du serveur. Les deux aperçus sont muets par défaut. Tu peux ensuite passer dans Live tout en continuant de diffuser. Le profil importé et ses identifiants sont conservés dans le dossier utilisateur de MultiView.
 
 ### Conseils faible latence
 

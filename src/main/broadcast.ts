@@ -6,8 +6,9 @@ import { isAbsolute, join, normalize } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { BroadcastCommand, BroadcastPaths, BroadcastState } from '../shared/types'
 
-type NativeState = Omit<BroadcastState, 'supported' | 'paths' | 'busy'>
+type NativeState = Omit<BroadcastState, 'supported' | 'paths' | 'busy' | 'whepUrl'>
 type NativeReply = { state: NativeState; error: string | null }
+type NativeArgs = { window?: string; profile?: string; collection?: string; enabled?: boolean }
 
 const PREFIX = 'MINIOBS_JSON '
 const ACTIVE_PHASES: BroadcastState['phase'][] = [
@@ -27,7 +28,11 @@ const EMPTY_STATE: NativeState = {
   warning: null,
   obsVersion: null,
   profile: null,
-  collection: null
+  collection: null,
+  profiles: [],
+  collections: [],
+  activeProfile: null,
+  activeCollection: null
 }
 
 function defaultPaths(): BroadcastPaths {
@@ -77,7 +82,8 @@ class MiniObsWorker {
     config: string,
     paths: BroadcastPaths,
     onState: (state: NativeState) => void,
-    onFailure: (message: string) => void
+    onFailure: (message: string) => void,
+    onPreview: (image: string) => void
   ) {
     this.child = spawn(
       executable,
@@ -93,6 +99,8 @@ class MiniObsWorker {
       if (!line.startsWith(PREFIX)) return
       try {
         const message = JSON.parse(line.slice(PREFIX.length))
+        if (message.type === 'preview' && typeof message.image === 'string')
+          onPreview(message.image)
         if (message.type === 'state' || message.type === 'response') onState(message.state)
         if (message.type === 'response') {
           const request = this.pending.get(message.id)
@@ -130,7 +138,7 @@ class MiniObsWorker {
     this.pending.clear()
   }
 
-  request(command: string, window?: string, timeout = 45_000): Promise<NativeReply> {
+  request(command: string, args?: NativeArgs, timeout = 45_000): Promise<NativeReply> {
     if (this.child.exitCode !== null || !this.child.stdin.writable) {
       return Promise.reject(new Error('MiniOBS unavailable'))
     }
@@ -142,7 +150,7 @@ class MiniObsWorker {
         this.child.kill()
       }, timeout)
       this.pending.set(id, { resolve, reject, timer })
-      this.child.stdin.write(JSON.stringify({ id, command, window }) + '\n', (error) => {
+      this.child.stdin.write(JSON.stringify({ id, command, ...args }) + '\n', (error) => {
         if (error) {
           clearTimeout(timer)
           this.pending.delete(id)
@@ -182,14 +190,36 @@ export class BroadcastController {
   private worker: MiniObsWorker | null = null
   private queue: Promise<unknown> = Promise.resolve()
   private closing = false
+  private previewEnabled = false
   private state: BroadcastState = {
     ...EMPTY_STATE,
     supported: process.platform === 'win32' && process.arch === 'x64',
     paths: readPaths(this.pathsFile),
+    whepUrl: '',
     busy: false
   }
 
-  constructor(private readonly broadcast: (state: BroadcastState) => void) {}
+  constructor(
+    private readonly broadcast: (state: BroadcastState) => void,
+    private readonly broadcastPreview: (image: string | null) => void = () => undefined
+  ) {}
+
+  private readWhepUrl(): string {
+    try {
+      const { stream } = JSON.parse(readFileSync(this.configFile, 'utf8'))
+      const url = new URL(stream.server)
+      if (!/\/whip\/?$/i.test(url.pathname) || !['http:', 'https:'].includes(url.protocol))
+        return ''
+      url.pathname = url.pathname.replace(/\/whip\/?$/i, '/whep')
+      url.username = ''
+      url.password = ''
+      url.search = ''
+      url.hash = ''
+      return url.toString()
+    } catch {
+      return ''
+    }
+  }
 
   getState(): BroadcastState {
     return { ...this.state }
@@ -222,40 +252,50 @@ export class BroadcastController {
       this.configFile,
       this.state.paths,
       (state) => {
-        if (this.worker === worker && !this.closing) this.update(state)
+        if (this.worker === worker && !this.closing)
+          this.update({ ...state, whepUrl: state.configured ? this.readWhepUrl() : '' })
       },
       (error) => {
         if (this.worker !== worker) return
         this.worker = null
+        this.broadcastPreview(null)
         if (!this.closing) this.update({ phase: 'error', error })
+      },
+      (image) => {
+        if (this.worker === worker && this.previewEnabled && !this.closing)
+          this.broadcastPreview(image)
       }
     )
     this.worker = worker
     return worker
   }
 
-  private async request(command: string, window?: string): Promise<void> {
+  private async request(command: string, args?: NativeArgs): Promise<void> {
     const worker = await this.ensureWorker()
-    const reply = await worker.request(command, window)
+    const reply = await worker.request(command, args)
     if (reply.error) throw new Error(reply.error)
   }
 
   private async closeWorker(): Promise<void> {
     const worker = this.worker
     this.worker = null
+    this.broadcastPreview(null)
     await worker?.close()
   }
 
-  private async importConfig(): Promise<void> {
+  private async importConfig(
+    command: Extract<BroadcastCommand, { type: 'import' }>
+  ): Promise<void> {
     const resume = this.isActive() && this.state.phase !== 'stopping'
     const hadConfig = existsSync(this.configFile)
     // A rejected import leaves the existing worker and configuration in place.
-    await this.request('import')
+    await this.request('import', { profile: command.profile, collection: command.collection })
     await this.closeWorker()
     this.update(EMPTY_STATE)
     try {
       await this.request('refresh')
       if (resume && this.state.selected) await this.request('start')
+      if (this.previewEnabled) await this.request('preview', { enabled: true })
     } catch (error) {
       // If the newly imported configuration cannot initialize OBS, restore
       // the previous snapshot and attempt to resume the previous session.
@@ -267,6 +307,7 @@ export class BroadcastController {
         await rename(temporary, this.configFile)
         await this.request('refresh')
         if (resume && this.state.selected) await this.request('start')
+        if (this.previewEnabled) await this.request('preview', { enabled: true })
       }
       throw error
     }
@@ -292,6 +333,7 @@ export class BroadcastController {
       configured,
       phase: configured ? 'ready' : 'unconfigured'
     })
+    await this.request('choices')
   }
 
   command(command: BroadcastCommand): Promise<BroadcastState> {
@@ -304,10 +346,16 @@ export class BroadcastController {
             await this.setPaths(command.paths)
             break
           case 'import':
-            await this.importConfig()
+            await this.importConfig(command)
             break
           case 'select':
-            await this.request('select', command.window)
+            await this.request('select', { window: command.window })
+            break
+          case 'preview':
+            this.previewEnabled = command.enabled
+            if (!command.enabled) this.broadcastPreview(null)
+            if (command.enabled || this.worker)
+              await this.request('preview', { enabled: command.enabled })
             break
           case 'refresh':
           case 'start':

@@ -6,7 +6,10 @@ use std::{
     ffi::{c_char, c_void, CStr, CString},
     path::{Path, PathBuf},
     ptr::null_mut,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
     time::{Duration, Instant},
 };
 use windows_sys::Win32::System::LibraryLoader::SetDllDirectoryW;
@@ -42,6 +45,58 @@ struct AudioInfo {
 struct Vec2 {
     x: f32,
     y: f32,
+}
+
+#[repr(C)]
+struct RawVideo {
+    data: [*mut u8; 8],
+    linesize: [u32; 8],
+    timestamp: u64,
+}
+
+#[repr(C)]
+struct VideoScale {
+    format: i32,
+    width: u32,
+    height: u32,
+    range: i32,
+    colorspace: i32,
+}
+
+struct Preview {
+    width: u32,
+    height: u32,
+    frame: Mutex<Option<Vec<u8>>>,
+}
+
+unsafe extern "C" fn preview_frame(data: Handle, frame: *mut RawVideo) {
+    if data.is_null() || frame.is_null() {
+        return;
+    }
+    let preview = &*(data as *const Preview);
+    let raw = &*frame;
+    let row = preview.width as usize * 4;
+    if raw.data[0].is_null() || (raw.linesize[0] as usize) < row {
+        return;
+    }
+    let Ok(mut latest) = preview.frame.try_lock() else {
+        return;
+    };
+    let size = row * preview.height as usize;
+    let mut bmp = vec![0u8; 54 + size];
+    bmp[0..2].copy_from_slice(b"BM");
+    bmp[2..6].copy_from_slice(&((54 + size) as u32).to_le_bytes());
+    bmp[10..14].copy_from_slice(&54u32.to_le_bytes());
+    bmp[14..18].copy_from_slice(&40u32.to_le_bytes());
+    bmp[18..22].copy_from_slice(&preview.width.to_le_bytes());
+    bmp[22..26].copy_from_slice(&(-(preview.height as i32)).to_le_bytes());
+    bmp[26..28].copy_from_slice(&1u16.to_le_bytes());
+    bmp[28..30].copy_from_slice(&32u16.to_le_bytes());
+    for y in 0..preview.height as usize {
+        let src = std::slice::from_raw_parts(raw.data[0].add(y * raw.linesize[0] as usize), row);
+        bmp[54 + y * row..54 + (y + 1) * row].copy_from_slice(src);
+    }
+    *latest = Some(bmp);
 }
 
 macro_rules! obs_api {
@@ -128,6 +183,8 @@ obs_api! {
     obs_output_reconnecting(Handle) -> bool;
     obs_output_get_total_bytes(Handle) -> u64;
     obs_output_get_last_error(Handle) -> *const c_char;
+    obs_add_raw_video_callback2(*const VideoScale, u32, unsafe extern "C" fn(Handle, *mut RawVideo), Handle);
+    obs_remove_raw_video_callback(unsafe extern "C" fn(Handle, *mut RawVideo), Handle);
 }
 
 fn c(text: &str) -> CString {
@@ -206,6 +263,7 @@ pub struct Engine {
     audio_encoder: Handle,
     output: Handle,
     stopped: Box<AtomicBool>,
+    preview: Option<Box<Preview>>,
 }
 
 unsafe extern "C" fn output_stopped(data: Handle, _: Handle) {
@@ -264,6 +322,7 @@ impl Engine {
                 audio_encoder: null_mut(),
                 output: null_mut(),
                 stopped: Box::new(AtomicBool::new(true)),
+                preview: None,
             };
             if !(engine.api.obs_startup)(c("fr-FR").as_ptr(), obs_path(state).as_ptr(), null_mut())
             {
@@ -415,14 +474,18 @@ impl Engine {
         result
     }
 
-    unsafe fn prepare_inner(
+    unsafe fn prepare_scene(
         &mut self,
         config: &Config,
         window: &str,
         activate_capture: bool,
+        preview_only: bool,
     ) -> Result<()> {
         let mut settings = config.capture.clone();
         settings["window"] = json!(window);
+        if preview_only {
+            settings["capture_audio"] = json!(false);
+        }
         self.source = self.create_source("game_capture", "Capture de jeu", &settings)?;
         self.apply_audio_mix(self.source, config, "capture");
         self.scene = required(
@@ -448,6 +511,16 @@ impl Engine {
         if activate_capture {
             (self.api.obs_set_output_source)(0, (self.api.obs_scene_get_source)(self.scene));
         }
+        Ok(())
+    }
+
+    unsafe fn prepare_inner(
+        &mut self,
+        config: &Config,
+        window: &str,
+        activate_capture: bool,
+    ) -> Result<()> {
+        self.prepare_scene(config, window, activate_capture, false)?;
         for (index, (id, name, key, device)) in [
             (
                 "wasapi_output_capture",
@@ -649,10 +722,66 @@ impl Engine {
         }
     }
 
+    pub fn start_preview(&mut self, config: &Config, window: &str, streaming: bool) -> Result<()> {
+        if self.preview.is_some() {
+            return Ok(());
+        }
+        if !streaming {
+            self.clear();
+            if let Err(error) = unsafe { self.prepare_scene(config, window, true, true) } {
+                self.clear();
+                return Err(error);
+            }
+        }
+        let scale =
+            (480.0 / config.video.output_width.max(config.video.output_height) as f64).min(1.0);
+        let width = ((config.video.output_width as f64 * scale) as u32).max(1);
+        let height = ((config.video.output_height as f64 * scale) as u32).max(1);
+        let preview = Box::new(Preview {
+            width,
+            height,
+            frame: Mutex::new(None),
+        });
+        let conversion = VideoScale {
+            format: 7,
+            width,
+            height,
+            range: 2,
+            colorspace: 3,
+        }; // BGRA, full, sRGB
+        let divisor = (config.video.fps / config.video.fps_den / 6).max(1);
+        unsafe {
+            (self.api.obs_add_raw_video_callback2)(
+                &conversion,
+                divisor,
+                preview_frame,
+                (&*preview as *const Preview).cast_mut().cast(),
+            );
+        }
+        self.preview = Some(preview);
+        Ok(())
+    }
+
+    pub fn preview_frame(&self) -> Option<Vec<u8>> {
+        self.preview.as_ref()?.frame.lock().ok()?.take()
+    }
+
+    pub fn stop_preview(&mut self) {
+        if let Some(preview) = self.preview.take() {
+            unsafe {
+                (self.api.obs_remove_raw_video_callback)(
+                    preview_frame,
+                    (&*preview as *const Preview).cast_mut().cast(),
+                );
+            }
+        }
+    }
+
     pub fn clear(&mut self) {
         if !self.initialized {
             return;
         }
+        self.stop_preview();
         unsafe {
             if !self.output.is_null() {
                 if !self.stopped() {

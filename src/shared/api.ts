@@ -39,6 +39,7 @@ export type MultiviewApi = {
   broadcastCommand: (command: BroadcastCommand) => Promise<BroadcastState>
   chooseBroadcastFolder: (kind: keyof BroadcastPaths) => Promise<string | null>
   onBroadcastState: (callback: (state: BroadcastState) => void) => () => void
+  onBroadcastPreview: (callback: (image: string | null) => void) => () => void
   onStreamWindowClosed: (callback: (id: string) => void) => () => void
   onStreamWindowReturned: (callback: (id: string) => void) => () => void
   onStreamAudioUpdated: (callback: (update: StreamAudioUpdate) => void) => () => void
