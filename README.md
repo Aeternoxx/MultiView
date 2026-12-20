@@ -12,6 +12,7 @@
 - **Audio and statistics** — adjust, mute or solo each stream; watch bitrate, FPS, resolution, jitter and dropped frames.
 - **Automatic recovery** — dropped streams retry for up to 5 minutes (network drop, OBS restart), then go back to the stopped state.
 - **Library** — add, rename, remove and drag-reorder streams; select all, refresh availability, import and export.
+- **Broadcast your game** — import your OBS Studio configuration, select a capture window and publish via WHIP from the Broadcast tab.
 - **Built-in updates** — new releases download in the background and install only when you say so.
 
 ![MultiView — the Live grid: several friends' streams playing side by side](screenshots/multiview-live.png)
@@ -30,6 +31,10 @@ A [product page](https://aeternoxx.github.io/Multiview/) presents the same conte
 2. Add each stream by its WHEP URL — `https://example.com/stream/whep`, the exact shape depends on the server — and start playback.
 3. Detach the streams into floating windows, pin them, and play.
 
+### Broadcast your own stream
+
+On Windows x64, install OBS Studio 33 and configure its active profile for WHIP with one visible Game Capture source targeting a specific window. Open the **Broadcast** tab in MultiView, confirm the two OBS folders, import the configuration, select your game and start broadcasting. Switching to Live keeps the broadcast running. The imported profile and its credentials are stored in the user's MultiView data folder.
+
 ### Low latency tips
 
 MultiView already asks for the smallest possible playout buffer and only raises it when the measured jitter stays high; the current buffer delay shows in the **Statistics** panel. The rest comes mostly from the encoder:
@@ -41,7 +46,7 @@ MultiView already asks for the smallest possible playout buffer and only raises 
 
 ## 🛠️ Development
 
-Requirements: Windows, [Node.js (LTS)](https://nodejs.org/) and npm.
+Requirements: Windows, [Node.js (LTS)](https://nodejs.org/), npm and [Rust](https://rustup.rs/) to build the MiniOBS worker. Broadcasting requires OBS Studio 33 x64 installed locally.
 
 ```bash
 git clone https://github.com/Aeternoxx/MultiView.git
@@ -107,6 +112,7 @@ Copyright © 2026 Aeternoxx.
 - **Audio et statistiques** — règle, coupe ou mets en solo chaque flux ; débit, images/s, résolution, gigue et images perdues en direct.
 - **Reconnexion automatique** — un flux coupé se reconnecte pendant jusqu'à 5 minutes (coupure réseau, redémarrage d'OBS), puis repasse à l'état arrêté.
 - **Bibliothèque** — ajoute, renomme, supprime et réordonne tes flux par glisser-déposer ; tout cocher, actualiser la disponibilité, importer et exporter.
+- **Diffusion de ton jeu** — importe ta configuration OBS Studio, sélectionne une fenêtre de capture et diffuse via WHIP dans l'onglet Diffusion.
 - **Mises à jour intégrées** — les nouvelles versions se téléchargent en arrière-plan et ne s'installent que sur ton feu vert.
 
 ![MultiView — la grille Live : plusieurs flux d'amis en lecture côte à côte](screenshots/multiview-live.png)
@@ -125,6 +131,10 @@ Une [page produit](https://aeternoxx.github.io/Multiview/) reprend le même cont
 2. Ajoute chaque flux avec son URL WHEP — `https://example.com/stream/whep`, la forme exacte dépend du serveur — et lance la lecture.
 3. Détache les flux en fenêtres flottantes, épingle-les, et joue.
 
+### Diffuser ton propre flux
+
+Sous Windows x64, installe OBS Studio 33 et configure son profil actif pour WHIP avec une source visible de capture de jeu ciblant une fenêtre spécifique. Ouvre l'onglet **Diffusion** de MultiView, vérifie les deux dossiers OBS, importe la configuration, sélectionne ton jeu et démarre la diffusion. Tu peux ensuite passer dans Live tout en continuant de diffuser. Le profil importé et ses identifiants sont conservés dans le dossier utilisateur de MultiView.
+
 ### Conseils faible latence
 
 MultiView demande déjà le plus petit tampon de lecture possible et ne l'augmente que si la gigue mesurée reste élevée ; la latence du tampon s'affiche dans le panneau **Statistiques**. Le reste vient surtout de l'encodeur :
@@ -136,7 +146,7 @@ MultiView demande déjà le plus petit tampon de lecture possible et ne l'augmen
 
 ## 🛠️ Développement
 
-Prérequis : Windows, [Node.js (LTS)](https://nodejs.org/) et npm.
+Prérequis : Windows, [Node.js (LTS)](https://nodejs.org/), npm et [Rust](https://rustup.rs/) pour compiler le moteur MiniOBS. La diffusion nécessite OBS Studio 33 x64 installé localement.
 
 ```bash
 git clone https://github.com/Aeternoxx/MultiView.git

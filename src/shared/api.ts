@@ -1,6 +1,9 @@
 import type {
   AppState,
   AudioState,
+  BroadcastCommand,
+  BroadcastPaths,
+  BroadcastState,
   ImportedStreams,
   Stream,
   StreamWindowPayload,
@@ -32,6 +35,10 @@ export type MultiviewApi = {
   installUpdate: () => Promise<void>
   openReleasePage: () => Promise<void>
   onUpdateState: (callback: (state: UpdateState) => void) => () => void
+  getBroadcastState: () => Promise<BroadcastState>
+  broadcastCommand: (command: BroadcastCommand) => Promise<BroadcastState>
+  chooseBroadcastFolder: (kind: keyof BroadcastPaths) => Promise<string | null>
+  onBroadcastState: (callback: (state: BroadcastState) => void) => () => void
   onStreamWindowClosed: (callback: (id: string) => void) => () => void
   onStreamWindowReturned: (callback: (id: string) => void) => () => void
   onStreamAudioUpdated: (callback: (update: StreamAudioUpdate) => void) => () => void

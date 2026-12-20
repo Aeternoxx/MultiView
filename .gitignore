@@ -10,3 +10,4 @@ release/
 .env.*
 !.env.example
 .tmp/
+native/miniobs/target/

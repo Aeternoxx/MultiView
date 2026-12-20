@@ -5,11 +5,13 @@ import { electronApp, optimizer } from '@electron-toolkit/utils'
 import { STREAM_NAME_MAX_LENGTH } from '../shared/types'
 import type {
   AudioState,
+  BroadcastCommand,
   ImportedStreams,
   Stream,
   StreamWindowPayload,
   StreamWindowUpdate
 } from '../shared/types'
+import { BroadcastController } from './broadcast'
 import { relaxFetchMetadata } from './network'
 import { flushSettings, resetLayout } from './settings'
 import {
@@ -39,6 +41,46 @@ import {
 } from './windows'
 
 const APP_USER_MODEL_ID = 'com.aeternoxx.multiview'
+let broadcaster: BroadcastController | null = null
+let broadcastShutdown: Promise<void> | null = null
+let broadcastQuitPending = false
+
+function getBroadcaster(): BroadcastController {
+  broadcaster ??= new BroadcastController((state) => sendToMain('broadcast-state', state))
+  return broadcaster
+}
+
+async function shutdownBroadcast(): Promise<void> {
+  if (broadcastShutdown) return broadcastShutdown
+  const current = broadcaster
+  if (!current) return
+  broadcastShutdown = current.shutdown().finally(() => {
+    if (broadcaster === current) broadcaster = null
+    broadcastShutdown = null
+  })
+  await broadcastShutdown
+}
+
+function isBroadcastCommand(value: unknown): value is BroadcastCommand {
+  if (!value || typeof value !== 'object') return false
+  const command = value as Record<string, unknown>
+  switch (command.type) {
+    case 'refresh':
+    case 'import':
+    case 'start':
+    case 'stop':
+      return true
+    case 'select':
+      return typeof command.window === 'string'
+    case 'paths': {
+      if (!command.paths || typeof command.paths !== 'object') return false
+      const paths = command.paths as Record<string, unknown>
+      return typeof paths.obsConfig === 'string' && typeof paths.obsInstall === 'string'
+    }
+    default:
+      return false
+  }
+}
 
 function sanitizeName(value: unknown, fallback: string): string {
   if (typeof value !== 'string') return fallback
@@ -246,14 +288,40 @@ function registerIpcHandlers(): void {
   handle('check-for-update', () => checkForUpdate())
   handle('get-update-state', () => getUpdateState())
 
+  handle('get-broadcast-state', (event) => {
+    if (event.sender.id === getMainWindow()?.webContents.id) return getBroadcaster().getState()
+    return null
+  })
+
+  handle('broadcast-command', (event, command: unknown) => {
+    if (event.sender.id !== getMainWindow()?.webContents.id || !isBroadcastCommand(command))
+      return null
+    return getBroadcaster().command(command)
+  })
+
+  handle('choose-broadcast-folder', async (event, kind: unknown) => {
+    const window = getMainWindow()
+    if (!window || event.sender.id !== window.webContents.id) return null
+    if (kind !== 'obsConfig' && kind !== 'obsInstall') return null
+    const paths = getBroadcaster().getState().paths
+    const result = await dialog.showOpenDialog(window, {
+      properties: ['openDirectory'],
+      defaultPath: paths[kind]
+    })
+    return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+
   handle('set-update-channel', (event, channel: unknown) => {
     if (event.sender.id !== getMainWindow()?.webContents.id) return
     if (channel === 'stable' || channel === 'beta') return setUpdateChannel(channel)
     return null
   })
 
-  handle('install-update', (event) => {
+  handle('install-update', async (event) => {
     if (event.sender.id !== getMainWindow()?.webContents.id) return
+    const state = getUpdateState()
+    if (state?.phase !== 'ready' || state.checking) return
+    await shutdownBroadcast()
     // Nothing is ever installed without this click. NSIS then replaces the
     // files under a running process and relaunches it, so the layout must
     // already be on disk rather than waiting for `before-quit`.
@@ -301,9 +369,16 @@ if (!hasSingleInstanceLock) {
     })
   })
 
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
     stopAutoUpdater()
     flushSettings()
+    if (broadcaster) {
+      event.preventDefault()
+      if (!broadcastQuitPending) {
+        broadcastQuitPending = true
+        void shutdownBroadcast().finally(() => app.quit())
+      }
+    }
   })
 
   app.on('window-all-closed', () => {

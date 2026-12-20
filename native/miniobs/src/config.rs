@@ -1,0 +1,178 @@
+use anyhow::{bail, Context, Result};
+use serde::Deserialize;
+use serde_json::Value;
+use std::{
+    collections::BTreeMap,
+    fs::{self, File, OpenOptions},
+    path::{Path, PathBuf},
+};
+
+#[derive(Deserialize)]
+pub struct Config {
+    pub obs_path: PathBuf,
+    pub capture: Value,
+    pub video: Video,
+    pub audio: Audio,
+    pub stream: Stream,
+}
+
+#[derive(Deserialize)]
+pub struct Video {
+    pub base_width: u32,
+    pub base_height: u32,
+    pub output_width: u32,
+    pub output_height: u32,
+    pub fps: u32,
+    #[serde(default = "one")]
+    pub fps_den: u32,
+    pub adapter: u32,
+    pub renderer: String,
+    pub format: String,
+    pub color_space: String,
+    pub color_range: String,
+    pub scale_filter: String,
+    pub sdr_white_level: f32,
+    pub hdr_nominal_peak_level: f32,
+    pub framing: String,
+}
+
+#[derive(Deserialize)]
+pub struct Audio {
+    pub sample_rate: u32,
+    pub channels: String,
+    pub desktop: String,
+    pub desktop_2: String,
+    pub microphone: String,
+    pub microphone_2: String,
+    pub microphone_3: String,
+    pub microphone_4: String,
+    pub monitoring_device: String,
+    pub disable_windows_ducking: bool,
+    pub low_latency_buffering: bool,
+    #[serde(default)]
+    pub source_mix: BTreeMap<String, SourceMix>,
+}
+
+#[derive(Deserialize)]
+pub struct SourceMix {
+    pub volume: f32,
+    pub muted: bool,
+    pub sync_offset: i64,
+    pub mixers: u32,
+}
+
+#[derive(Deserialize)]
+pub struct Stream {
+    pub service: String,
+    pub server: String,
+    pub bearer_token: String,
+    pub layers: u32,
+    pub apply_service_settings: bool,
+    pub video_encoder: String,
+    pub video_settings: Value,
+    pub audio_encoder: String,
+    pub audio_settings: Value,
+    #[serde(default = "one")]
+    pub audio_track: u32,
+    pub reconnect: bool,
+    pub retry_delay_seconds: i32,
+    pub max_retries: i32,
+    pub delay_enabled: bool,
+}
+
+fn one() -> u32 {
+    1
+}
+
+impl Config {
+    pub fn load(path: &Path) -> Result<(Self, Value)> {
+        let raw = read_json(path)?;
+        let config: Self = serde_json::from_value(raw.clone())?;
+        config.validate()?;
+        Ok((config, raw))
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        let v = &self.video;
+        if [v.base_width, v.base_height, v.output_width, v.output_height]
+            .iter()
+            .any(|n| *n == 0 || n % 2 != 0)
+            || v.fps == 0
+            || v.fps_den == 0
+            || v.fps as f64 / v.fps_den as f64 > 240.0
+        {
+            bail!("Les dimensions doivent être positives et paires, et FPS entre 1 et 240.");
+        }
+        if v.renderer != "Direct3D 11"
+            || v.format != "NV12"
+            || !matches!(v.color_space.as_str(), "Rec.601" | "Rec.709" | "sRGB")
+            || !matches!(v.color_range.as_str(), "limited" | "full")
+            || !matches!(
+                v.scale_filter.as_str(),
+                "bilinear" | "bicubic" | "lanczos" | "area" | "point"
+            )
+            || !matches!(v.framing.as_str(), "fill" | "fit")
+        {
+            bail!("Configuration vidéo non prise en charge.");
+        }
+        if self.capture["capture_mode"] != "window" || self.capture["window"].as_str().is_none() {
+            bail!("La capture doit utiliser le mode window et spécifier une fenêtre OBS.");
+        }
+        let a = &self.audio;
+        if a.channels != "stereo" || !matches!(a.sample_rate, 44100 | 48000) {
+            bail!("L'audio doit être stéréo à 44,1 ou 48 kHz.");
+        }
+        let s = &self.stream;
+        if s.service != "WHIP"
+            || s.layers != 1
+            || s.delay_enabled
+            || !(s.server.starts_with("https://") || s.server.starts_with("http://"))
+            || s.retry_delay_seconds < 1
+            || s.max_retries < 0
+            || !(1..=6).contains(&s.audio_track)
+        {
+            bail!("Configuration WHIP invalide (une couche, sans retard, URL HTTP(S)).");
+        }
+        Ok(())
+    }
+
+    pub fn window(&self) -> &str {
+        self.capture["window"].as_str().unwrap_or("")
+    }
+}
+
+pub fn lock_config(path: &Path) -> Result<File> {
+    let lock_path = path.with_extension("json.lock");
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock_path)
+        .with_context(|| format!("Impossible d'ouvrir {}", lock_path.display()))?;
+    file.lock()
+        .context("Impossible de verrouiller la configuration")?;
+    Ok(file)
+}
+
+pub fn read_json(path: &Path) -> Result<Value> {
+    let content = fs::read_to_string(path)
+        .with_context(|| format!("Impossible de lire {}", path.display()))?;
+    serde_json::from_str(content.trim_start_matches('\u{feff}'))
+        .with_context(|| format!("JSON invalide dans {}", path.display()))
+}
+
+pub fn write_json(path: &Path, value: &Value) -> Result<()> {
+    let temp = path.with_extension("json.tmp");
+    fs::write(&temp, serde_json::to_string_pretty(value)? + "\n")?;
+    fs::rename(&temp, path).with_context(|| format!("Impossible de remplacer {}", path.display()))
+}
+
+pub fn save_window(path: &Path, raw: &mut Value, window: &str) -> Result<()> {
+    let _lock = lock_config(path)?;
+    let mut latest = read_json(path)?;
+    latest["capture"]["window"] = Value::String(window.to_owned());
+    write_json(path, &latest)?;
+    *raw = latest;
+    Ok(())
+}

@@ -26,6 +26,7 @@ import {
 } from '../lib/storage'
 import { isDuplicateStreamUrl, normalizeStreamUrl } from '../lib/url'
 import { DEFAULT_TILE_WIDTH, MIN_TILE_HEIGHT, MIN_TILE_WIDTH } from '../lib/tiles'
+import { BroadcastPage } from './BroadcastPage'
 import { ConfirmDialog } from './ConfirmDialog'
 import { DetachedCard } from './DetachedCard'
 import { EmptyState } from './EmptyState'
@@ -38,7 +39,7 @@ import { StreamFormDialog } from './StreamFormDialog'
 import { TopBar } from './TopBar'
 
 type StreamDialogState = { mode: 'add' } | { mode: 'edit'; stream: Stream }
-type View = 'library' | 'live'
+type View = 'library' | 'live' | 'broadcast'
 
 const DEFAULT_ASPECT_RATIO = 16 / 9
 
@@ -169,6 +170,7 @@ export function MainApp(): React.JSX.Element {
   useEffect(() => {
     // Measured from the DOM so the workspace padding and the window frame are
     // taken into account without duplicating CSS values here.
+    if (view === 'broadcast') return
     const grid = view === 'library' ? libraryListRef.current : liveGridRef.current
     const contentWidth = document.documentElement.clientWidth
     const workspaceChrome = grid
@@ -636,6 +638,15 @@ export function MainApp(): React.JSX.Element {
         >
           {t('tabs.live')}
         </button>
+        <button
+          className={`view-tab${view === 'broadcast' ? ' active' : ''}`}
+          type="button"
+          role="tab"
+          aria-selected={view === 'broadcast'}
+          onClick={() => setView('broadcast')}
+        >
+          {t('tabs.broadcast')}
+        </button>
       </nav>
 
       <section className="workspace" hidden={view !== 'library'}>
@@ -862,6 +873,7 @@ export function MainApp(): React.JSX.Element {
         )}
       </section>
 
+      <BroadcastPage visible={view === 'broadcast'} />
       <Footer version={appState.version} update={update} />
 
       <SettingsDialog
