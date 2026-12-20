@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type PointerEvent as ReactPointerEvent
 } from 'react'
 import type { AppState, AudioState, Stream } from '@shared/types'
@@ -11,8 +12,8 @@ import { useI18n, type TranslationKey } from '../i18n'
 import { usePersistentState } from '../hooks/usePersistentState'
 import { useUpdate } from '../hooks/useUpdate'
 import { newStreamId } from '../lib/id'
-import { getAvailability } from '../lib/availability'
-import { clearProbeCache } from '../lib/probe'
+import { getAvailability, setAvailability, subscribeAvailability } from '../lib/availability'
+import { clearProbeCache, invalidateProbeCache } from '../lib/probe'
 import { DEFAULT_ICE_CONFIG, parseIceConfig, toIceServers, type IceConfig } from '../lib/ice'
 import {
   DEFAULT_AUDIO,
@@ -102,6 +103,18 @@ export function MainApp(): React.JSX.Element {
         .filter((stream) => runningIds.includes(stream.id) || detachedIds.includes(stream.id))
         .map((stream) => stream.id),
     [streams, runningIds, detachedIds]
+  )
+
+  const selectedAvailableCount = useSyncExternalStore(
+    subscribeAvailability,
+    () =>
+      streams.filter(
+        (stream) =>
+          selectedIds.includes(stream.id) &&
+          !liveIds.includes(stream.id) &&
+          getAvailability(stream.url) === 'online'
+      ).length,
+    () => 0
   )
 
   const getAudio = useCallback(
@@ -297,7 +310,7 @@ export function MainApp(): React.JSX.Element {
   const startStreams = useCallback(
     (ids: string[]): void => {
       const toStart = ids.filter((id) => {
-        if (runningIds.includes(id)) return false
+        if (runningIds.includes(id) || detachedIds.includes(id)) return false
 
         const stream = streams.find((item) => item.id === id)
         return stream !== undefined && getAvailability(stream.url) === 'online'
@@ -310,7 +323,7 @@ export function MainApp(): React.JSX.Element {
       pendingFitRef.current = true
       setView('live')
     },
-    [runningIds, streams]
+    [runningIds, detachedIds, streams]
   )
 
   const stopStream = useCallback((id: string): void => {
@@ -413,6 +426,11 @@ export function MainApp(): React.JSX.Element {
   }, [view, liveIds, autoFitLiveGrid])
 
   const detachStream = async (stream: Stream): Promise<void> => {
+    // Transferring an already playing tile is allowed. A new miniature
+    // must pass the same availability check as a new Live tile.
+    if (detachedIds.includes(stream.id)) return
+    if (!runningIds.includes(stream.id) && getAvailability(stream.url) !== 'online') return
+
     const audio = getAudio(stream.id)
 
     try {
@@ -424,6 +442,8 @@ export function MainApp(): React.JSX.Element {
         muted: audio.muted
       })
 
+      invalidateProbeCache(stream.url)
+      setAvailability(stream.url, 'checking')
       setDetachedIds((current) => (current.includes(stream.id) ? current : [...current, stream.id]))
     } catch (error) {
       console.error('[MultiView] Unable to open floating window:', error)
@@ -474,6 +494,9 @@ export function MainApp(): React.JSX.Element {
    */
   const refreshAvailability = (): void => {
     clearProbeCache()
+    for (const stream of streams) {
+      if (!liveIds.includes(stream.id)) setAvailability(stream.url, 'checking')
+    }
     setAvailabilityTick((current) => current + 1)
   }
 
@@ -669,7 +692,7 @@ export function MainApp(): React.JSX.Element {
             <button
               className="primary-button"
               type="button"
-              disabled={selectedIds.length === 0}
+              disabled={selectedAvailableCount === 0}
               onClick={() => startStreams(selectedIds)}
             >
               <Icon name="play" size={14} />
@@ -678,7 +701,7 @@ export function MainApp(): React.JSX.Element {
             <button
               className="secondary-button"
               type="button"
-              disabled={selectedIds.length === 0}
+              disabled={selectedAvailableCount === 0}
               onClick={() => void startAsMiniatures(selectedIds)}
               title={t('library.launchMiniHint')}
             >

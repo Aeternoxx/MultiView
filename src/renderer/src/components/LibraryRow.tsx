@@ -65,7 +65,7 @@ export function LibraryRow({
   })
 
   const dotState: Availability = active ? 'online' : availability
-  const startBlocked = !active && availability === 'offline'
+  const startBlocked = !active && availability !== 'online'
 
   const statusText = active
     ? t('library.playing')
@@ -129,7 +129,7 @@ export function LibraryRow({
           className="icon-button"
           onClick={() => onToggle(stream.id)}
           disabled={startBlocked}
-          title={toggleLabel}
+          title={startBlocked ? t(availabilityLabel(availability)) : toggleLabel}
           aria-label={toggleLabel}
         >
           <Icon name={active ? 'stop' : 'play'} size={18} />
@@ -139,7 +139,13 @@ export function LibraryRow({
           className="icon-button"
           onClick={() => onDetach(stream)}
           disabled={startBlocked || detached}
-          title={startBlocked ? t('stream.detachUnavailable') : t('stream.detachTitle')}
+          title={
+            startBlocked
+              ? t(
+                  availability === 'checking' ? 'availability.checking' : 'stream.detachUnavailable'
+                )
+              : t('stream.detachTitle')
+          }
           aria-label={t('stream.detach')}
         >
           <Icon name="detach" size={15} />
