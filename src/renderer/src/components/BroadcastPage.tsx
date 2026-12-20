@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { BroadcastCommand, BroadcastPaths, BroadcastState } from '@shared/types'
+import { BroadcastPreview } from './BroadcastPreview'
 import { useI18n, type TranslationKey } from '../i18n'
 import { Icon } from './Icon'
 
@@ -14,12 +15,20 @@ const phaseLabels: Record<BroadcastState['phase'], TranslationKey> = {
   error: 'broadcast.status.error'
 }
 
-export function BroadcastPage({ visible }: { visible: boolean }): React.JSX.Element {
+export function BroadcastPage({
+  visible,
+  iceServers
+}: {
+  visible: boolean
+  iceServers: RTCIceServer[]
+}): React.JSX.Element {
   const { t } = useI18n()
   const [state, setState] = useState<BroadcastState | null>(null)
   const [draft, setDraft] = useState<BroadcastPaths | null>(null)
   const [pending, setPending] = useState(false)
   const [localError, setLocalError] = useState('')
+  const [profileChoice, setProfileChoice] = useState<string | null>(null)
+  const [collectionChoice, setCollectionChoice] = useState<string | null>(null)
   const initialized = useRef(false)
 
   useEffect(() => {
@@ -67,6 +76,18 @@ export function BroadcastPage({ visible }: { visible: boolean }): React.JSX.Elem
     state?.configured &&
     state.selected &&
     state.windows.some((candidate) => candidate.value === state.selected)
+  const profile =
+    [profileChoice, state?.profile, state?.activeProfile].find((id) =>
+      state?.profiles.some((item) => item.id === id)
+    ) ??
+    state?.profiles[0]?.id ??
+    ''
+  const collection =
+    [collectionChoice, state?.collection, state?.activeCollection].find((id) =>
+      state?.collections.some((item) => item.id === id)
+    ) ??
+    state?.collections[0]?.id ??
+    ''
 
   const run = async (command: BroadcastCommand): Promise<void> => {
     setPending(true)
@@ -80,10 +101,17 @@ export function BroadcastPage({ visible }: { visible: boolean }): React.JSX.Elem
           return
         }
         setDraft(null)
+        setProfileChoice(null)
+        setCollectionChoice(null)
+        command = { type: 'import' }
       }
       const next = await window.api.broadcastCommand(command)
       setState(next)
-      if (command.type === 'paths' && !next.error) setDraft(null)
+      if (command.type === 'paths') {
+        setDraft(null)
+        setProfileChoice(null)
+        setCollectionChoice(null)
+      }
     } catch {
       setLocalError(t('broadcast.status.error'))
     } finally {
@@ -167,11 +195,55 @@ export function BroadcastPage({ visible }: { visible: boolean }): React.JSX.Elem
               >
                 {t('broadcast.savePaths')}
               </button>
+            </div>
+            <div className="modal-field">
+              <span>{t('broadcast.profileSelect')}</span>
+              <select
+                aria-label={t('broadcast.profileSelect')}
+                value={profile}
+                disabled={busy || !!pathsChanged || !state.profiles.length}
+                onChange={(event) => setProfileChoice(event.target.value)}
+              >
+                <option value="" disabled>
+                  {t('broadcast.chooseProfile')}
+                </option>
+                {state.profiles.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="modal-field">
+              <span>{t('broadcast.collectionSelect')}</span>
+              <select
+                aria-label={t('broadcast.collectionSelect')}
+                value={collection}
+                disabled={busy || !!pathsChanged || !state.collections.length}
+                onChange={(event) => setCollectionChoice(event.target.value)}
+              >
+                <option value="" disabled>
+                  {t('broadcast.chooseCollection')}
+                </option>
+                {state.collections.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="modal-actions">
               <button
                 type="button"
                 className="secondary-button"
                 disabled={busy || state.phase === 'stopping'}
-                onClick={() => void run({ type: 'import' })}
+                onClick={() =>
+                  void run({
+                    type: 'import',
+                    profile: profile || undefined,
+                    collection: collection || undefined
+                  })
+                }
               >
                 <Icon name="refresh" size={15} />
                 {t('broadcast.import')}
@@ -180,8 +252,13 @@ export function BroadcastPage({ visible }: { visible: boolean }): React.JSX.Elem
             {state.profile && (
               <p className="modal-hint">
                 {t('broadcast.profile', {
-                  profile: state.profile,
-                  collection: state.collection || ''
+                  profile:
+                    state.profiles.find((item) => item.id === state.profile)?.label ||
+                    state.profile,
+                  collection:
+                    state.collections.find((item) => item.id === state.collection)?.label ||
+                    state.collection ||
+                    ''
                 })}
               </p>
             )}
@@ -214,7 +291,7 @@ export function BroadcastPage({ visible }: { visible: boolean }): React.JSX.Elem
                 <button
                   type="button"
                   className="secondary-button"
-                  disabled={active || busy || !state.configured || !!pathsChanged}
+                  disabled={active || busy || !!pathsChanged}
                   onClick={() => void run({ type: 'refresh' })}
                 >
                   <Icon name="refresh" size={15} />
@@ -247,6 +324,7 @@ export function BroadcastPage({ visible }: { visible: boolean }): React.JSX.Elem
             {state.warning && <p className="modal-hint">{state.warning}</p>}
             {state.obsVersion && <p className="modal-hint">OBS {state.obsVersion}</p>}
           </section>
+          <BroadcastPreview state={state} visible={visible} iceServers={iceServers} />
         </div>
       )}
     </section>

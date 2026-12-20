@@ -873,7 +873,7 @@ export function MainApp(): React.JSX.Element {
         )}
       </section>
 
-      <BroadcastPage visible={view === 'broadcast'} />
+      <BroadcastPage visible={view === 'broadcast'} iceServers={iceServers} />
       <Footer version={appState.version} update={update} />
 
       <SettingsDialog

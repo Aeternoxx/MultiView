@@ -2,6 +2,7 @@ mod audio;
 mod obs;
 
 use anyhow::{bail, Context, Result};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use miniobs::{
     config::{lock_config, read_json, save_window, Config},
     import_obs,
@@ -27,6 +28,9 @@ struct Request {
     id: u64,
     command: String,
     window: Option<String>,
+    profile: Option<String>,
+    collection: Option<String>,
+    enabled: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -41,6 +45,10 @@ struct Snapshot {
     obs_version: Option<String>,
     profile: Option<String>,
     collection: Option<String>,
+    profiles: Vec<import_obs::Choice>,
+    collections: Vec<import_obs::Choice>,
+    active_profile: Option<String>,
+    active_collection: Option<String>,
 }
 
 struct Session {
@@ -51,6 +59,7 @@ struct Session {
     raw: Value,
     engine: Option<Engine>,
     ducking: Option<audio::Ducking>,
+    preview_requested: bool,
     state: Snapshot,
 }
 
@@ -64,6 +73,7 @@ impl Session {
             raw: json!({}),
             engine: None,
             ducking: None,
+            preview_requested: false,
             state: Snapshot {
                 configured: false,
                 phase: "unconfigured",
@@ -74,6 +84,10 @@ impl Session {
                 obs_version: None,
                 profile: None,
                 collection: None,
+                profiles: Vec::new(),
+                collections: Vec::new(),
+                active_profile: None,
+                active_collection: None,
             },
         };
         if session.path.is_file() {
@@ -94,7 +108,13 @@ impl Session {
         let config: Config = serde_json::from_value(raw.clone())?;
         config.validate()?;
         self.state.profile = raw["_import"]["profile"].as_str().map(str::to_owned);
-        self.state.collection = raw["_import"]["collection"].as_str().map(str::to_owned);
+        self.state.collection = raw["_import"]["collection"].as_str().map(|name| {
+            if name.ends_with(".json") {
+                name.to_owned()
+            } else {
+                format!("{name}.json")
+            }
+        });
         self.state.warning = raw["_import"]["warnings"].as_array().and_then(|warnings| {
             let text = warnings
                 .iter()
@@ -143,26 +163,44 @@ impl Session {
         Ok(())
     }
 
+    fn refresh_choices(&mut self) -> Result<()> {
+        let choices = import_obs::choices(&self.obs_config)?;
+        self.state.profiles = choices.profiles;
+        self.state.collections = choices.collections;
+        self.state.active_profile = Some(choices.active_profile);
+        self.state.active_collection = Some(choices.active_collection);
+        Ok(())
+    }
+
     fn refresh(&mut self) -> Result<()> {
-        if self.active() {
-            return Ok(());
-        }
+        let choices = self.refresh_choices();
         if self.config.is_none() {
+            return choices;
+        }
+        if let Err(error) = choices {
+            self.state.warning = Some(format!("{error:#}"));
+        }
+        if self.active() {
             return Ok(());
         }
         self.ensure_engine()?;
         let config = self.config.as_ref().unwrap();
         let windows = self.engine.as_ref().unwrap().windows()?;
         let saved = self.state.selected.as_deref().unwrap_or(config.window());
-        self.state.selected = find_window(
+        let selected = find_window(
             &windows,
             saved,
             config.capture["priority"].as_i64().unwrap_or(2),
         )
         .map(|w| w.value.clone());
+        if selected != self.state.selected && self.preview_requested {
+            self.engine.as_mut().unwrap().clear();
+        }
+        self.state.selected = selected;
         self.state.windows = windows;
         self.state.phase = "ready";
         self.state.error = None;
+        self.sync_preview()?;
         Ok(())
     }
 
@@ -178,6 +216,10 @@ impl Session {
         self.config.as_mut().unwrap().capture["window"] = json!(value);
         self.state.selected = Some(value.to_owned());
         self.state.error = None;
+        if self.preview_requested {
+            self.engine.as_mut().unwrap().clear();
+            self.sync_preview()?;
+        }
         Ok(())
     }
 
@@ -215,6 +257,9 @@ impl Session {
         }
         self.state.phase = "connecting";
         self.state.error = None;
+        if let Err(error) = self.sync_preview() {
+            self.state.warning = Some(format!("Aperçu : {error:#}"));
+        }
         Ok(())
     }
 
@@ -264,6 +309,9 @@ impl Session {
             } else {
                 Some(self.redact(&error))
             };
+            if let Err(error) = self.sync_preview() {
+                self.state.warning = Some(format!("Aperçu : {error:#}"));
+            }
         } else if self.state.phase != "stopping" {
             self.state.phase = if engine.reconnecting() {
                 "reconnecting"
@@ -277,9 +325,44 @@ impl Session {
         }
     }
 
+    fn sync_preview(&mut self) -> Result<()> {
+        if !self.preview_requested {
+            return Ok(());
+        }
+        let Some(window) = self.state.selected.clone() else {
+            return Ok(());
+        };
+        let active = self.active();
+        if self.config.is_none() {
+            return Ok(());
+        }
+        self.ensure_engine()?;
+        self.engine
+            .as_mut()
+            .unwrap()
+            .start_preview(self.config.as_ref().unwrap(), &window, active)
+    }
+
+    fn preview(&mut self, enabled: bool) -> Result<()> {
+        self.preview_requested = enabled;
+        if enabled {
+            self.sync_preview()
+        } else {
+            let active = self.active();
+            if let Some(engine) = self.engine.as_mut() {
+                if active {
+                    engine.stop_preview();
+                } else {
+                    engine.clear();
+                }
+            }
+            Ok(())
+        }
+    }
+
     /// Validate and write before replacing the running worker. The existing
     /// engine is deliberately left alive so a failed import cannot stop it.
-    fn import(&mut self) -> Result<()> {
+    fn import(&mut self, profile: Option<&str>, collection: Option<&str>) -> Result<()> {
         let _lock = lock_config(&self.path)?;
         let old = if self.path.is_file() {
             Some(fs::read(&self.path)?)
@@ -295,7 +378,7 @@ impl Session {
             bail!("Configuration MiniOBS invalide.");
         }
         seed["obs_path"] = json!(self.obs_install);
-        let imported = import_obs::import(&self.obs_config, seed)?;
+        let imported = import_obs::import_selected(&self.obs_config, seed, profile, collection)?;
         let mut value = imported.config;
         value["_import"] = json!({
             "profile": imported.profile,
@@ -390,6 +473,7 @@ fn run() -> Result<()> {
                 let result = match request.command.as_str() {
                     "status" => Ok(()),
                     "refresh" => session.refresh(),
+                    "choices" => session.refresh_choices(),
                     "select" => session.select(request.window.as_deref().unwrap_or("")),
                     "start" => session.start(),
                     "check" => session.check(),
@@ -397,7 +481,10 @@ fn run() -> Result<()> {
                         session.stop();
                         Ok(())
                     }
-                    "import" => session.import(),
+                    "import" => {
+                        session.import(request.profile.as_deref(), request.collection.as_deref())
+                    }
+                    "preview" => session.preview(request.enabled.unwrap_or(false)),
                     "shutdown" => {
                         session.engine.take();
                         session.ducking.take();
@@ -425,6 +512,9 @@ fn run() -> Result<()> {
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
         session.tick();
+        if let Some(frame) = session.engine.as_ref().and_then(Engine::preview_frame) {
+            emit(json!({"type": "preview", "image": STANDARD.encode(frame)}))?;
+        }
         if session.state != previous {
             previous = session.state.clone();
             emit(json!({"type": "state", "state": previous}))?;

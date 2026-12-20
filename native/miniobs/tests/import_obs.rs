@@ -68,7 +68,56 @@ fn imports_a_clean_config_from_a_custom_obs_folder() {
     assert_eq!(config.window(), "Game:Class:game.exe");
     assert_eq!(config.video.output_width, 1280);
     assert_eq!(imported.profile, "Test");
-    assert_eq!(imported.collection, "Game");
+    assert_eq!(imported.collection, "Game.json");
+}
+
+#[test]
+fn lists_and_imports_non_active_profiles_and_collections() {
+    let fixture = Fixture::new();
+    let second = fixture.0.join("basic/profiles/Second");
+    fs::create_dir(&second).unwrap();
+    let original = fixture.0.join("basic/profiles/Test");
+    let ini = fs::read_to_string(original.join("basic.ini")).unwrap();
+    fs::write(
+        second.join("basic.ini"),
+        format!(
+            "[General]\nName=Second profile\n{}",
+            ini.replace("OutputCX=1280", "OutputCX=960")
+        ),
+    )
+    .unwrap();
+    fs::copy(original.join("service.json"), second.join("service.json")).unwrap();
+    let mut scene: serde_json::Value =
+        serde_json::from_slice(&fs::read(fixture.0.join("basic/scenes/Game.json")).unwrap())
+            .unwrap();
+    scene["name"] = json!("Second collection");
+    scene["sources"][1]["settings"]["window"] = json!("Other:Class:other.exe");
+    fs::write(
+        fixture.0.join("basic/scenes/Other.json"),
+        serde_json::to_vec(&scene).unwrap(),
+    )
+    .unwrap();
+    let choices = import_obs::choices(&fixture.0).unwrap();
+    assert_eq!(choices.active_profile, "Test");
+    assert_eq!(choices.active_collection, "Game.json");
+    assert!(choices
+        .profiles
+        .iter()
+        .any(|item| item.id == "Second" && item.label == "Second profile"));
+    assert!(choices
+        .collections
+        .iter()
+        .any(|item| item.id == "Other.json" && item.label == "Second collection"));
+    let imported = import_obs::import_selected(
+        &fixture.0,
+        json!({"obs_path":"C:/Custom/OBS","video":{"framing":"fill"}}),
+        Some("Second"),
+        Some("Other.json"),
+    )
+    .unwrap();
+    let config: Config = serde_json::from_value(imported.config).unwrap();
+    assert_eq!(config.video.output_width, 960);
+    assert_eq!(config.window(), "Other:Class:other.exe");
 }
 
 #[test]

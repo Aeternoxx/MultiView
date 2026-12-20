@@ -33,6 +33,7 @@ const api: MultiviewApi = {
   broadcastCommand: (command) => ipcRenderer.invoke('broadcast-command', command),
   chooseBroadcastFolder: (kind) => ipcRenderer.invoke('choose-broadcast-folder', kind),
   onBroadcastState: (callback) => subscribe('broadcast-state', callback),
+  onBroadcastPreview: (callback) => subscribe('broadcast-preview', callback),
   onStreamWindowClosed: (callback) => subscribe('stream-window-closed', callback),
   onStreamWindowReturned: (callback) => subscribe('stream-window-returned', callback),
   onStreamAudioUpdated: (callback) => subscribe('stream-audio-updated', callback),

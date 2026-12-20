@@ -46,7 +46,10 @@ let broadcastShutdown: Promise<void> | null = null
 let broadcastQuitPending = false
 
 function getBroadcaster(): BroadcastController {
-  broadcaster ??= new BroadcastController((state) => sendToMain('broadcast-state', state))
+  broadcaster ??= new BroadcastController(
+    (state) => sendToMain('broadcast-state', state),
+    (image) => sendToMain('broadcast-preview', image)
+  )
   return broadcaster
 }
 
@@ -66,10 +69,16 @@ function isBroadcastCommand(value: unknown): value is BroadcastCommand {
   const command = value as Record<string, unknown>
   switch (command.type) {
     case 'refresh':
-    case 'import':
     case 'start':
     case 'stop':
       return true
+    case 'import':
+      return (
+        (command.profile === undefined || typeof command.profile === 'string') &&
+        (command.collection === undefined || typeof command.collection === 'string')
+      )
+    case 'preview':
+      return typeof command.enabled === 'boolean'
     case 'select':
       return typeof command.window === 'string'
     case 'paths': {

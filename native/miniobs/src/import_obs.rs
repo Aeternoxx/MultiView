@@ -81,6 +81,19 @@ pub struct Import {
     pub warnings: Vec<String>,
 }
 
+#[derive(Clone, Debug, serde::Serialize, PartialEq, Eq)]
+pub struct Choice {
+    pub id: String,
+    pub label: String,
+}
+
+pub struct Choices {
+    pub profiles: Vec<Choice>,
+    pub collections: Vec<Choice>,
+    pub active_profile: String,
+    pub active_collection: String,
+}
+
 fn active_value<'a>(user: &'a Ini, global: &'a Ini, key: &str) -> Result<&'a str> {
     user.get("Basic", key)
         .or_else(|| global.get("Basic", key))
@@ -109,6 +122,83 @@ fn find_active_file(root: &Path, global: &Ini, location: &str, relative: &Path) 
         .into_iter()
         .find(|p| p.is_file())
         .with_context(|| format!("Fichier OBS actif introuvable : {}", relative.display()))
+}
+
+fn choice_directories(root: &Path, global: &Ini, location: &str, folder: &str) -> Vec<PathBuf> {
+    let mut directories = Vec::new();
+    if let Some(base) = global.get("Locations", location).filter(|s| !s.is_empty()) {
+        let base = PathBuf::from(base);
+        directories.extend([
+            base.join("obs-studio/basic").join(folder),
+            base.join("basic").join(folder),
+            base.join(folder),
+            base,
+        ]);
+    }
+    directories.push(root.join("basic").join(folder));
+    directories
+}
+
+pub fn choices(root: &Path) -> Result<Choices> {
+    let global = Ini::read(&root.join("global.ini"))?;
+    let user = if root.join("user.ini").is_file() {
+        Ini::read(&root.join("user.ini"))?
+    } else {
+        Ini(HashMap::new())
+    };
+    let active_profile = active_value(&user, &global, "ProfileDir")?.to_owned();
+    let active_collection = active_value(&user, &global, "SceneCollectionFile")?.to_owned();
+    let active_collection = if active_collection.ends_with(".json") {
+        active_collection
+    } else {
+        format!("{active_collection}.json")
+    };
+    let mut profiles = std::collections::BTreeMap::new();
+    let mut collections = std::collections::BTreeMap::new();
+    for dir in choice_directories(root, &global, "Profiles", "profiles") {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let id = entry.file_name().to_string_lossy().into_owned();
+            if let Ok(ini) = Ini::read(&entry.path().join("basic.ini")) {
+                let label = ini.text("General", "Name", &id).to_owned();
+                profiles.entry(id).or_insert(label);
+            }
+        }
+    }
+    for dir in choice_directories(root, &global, "SceneCollections", "scenes") {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let id = entry.file_name().to_string_lossy().into_owned();
+            if !id.ends_with(".json") {
+                continue;
+            }
+            if let Ok(scene) = read_json(&entry.path()) {
+                if scene["sources"].is_array() {
+                    let label = scene["name"]
+                        .as_str()
+                        .unwrap_or(id.trim_end_matches(".json"))
+                        .to_owned();
+                    collections.entry(id).or_insert(label);
+                }
+            }
+        }
+    }
+    Ok(Choices {
+        profiles: profiles
+            .into_iter()
+            .map(|(id, label)| Choice { id, label })
+            .collect(),
+        collections: collections
+            .into_iter()
+            .map(|(id, label)| Choice { id, label })
+            .collect(),
+        active_profile,
+        active_collection,
+    })
 }
 
 fn capture_in_scene<'a>(collection: &'a Value) -> Result<(&'a Value, &'a Value)> {
@@ -530,7 +620,16 @@ fn import_reference(config: &mut Value, ini: &Ini, global: &Ini, user: &Ini) -> 
     Ok(())
 }
 
-pub fn import(root: &Path, mut config: Value) -> Result<Import> {
+pub fn import(root: &Path, config: Value) -> Result<Import> {
+    import_selected(root, config, None, None)
+}
+
+pub fn import_selected(
+    root: &Path,
+    mut config: Value,
+    profile_id: Option<&str>,
+    collection_id: Option<&str>,
+) -> Result<Import> {
     let global = Ini::read(&root.join("global.ini"))?;
     let user_path = root.join("user.ini");
     let user = if user_path.is_file() {
@@ -538,8 +637,19 @@ pub fn import(root: &Path, mut config: Value) -> Result<Import> {
     } else {
         Ini(HashMap::new())
     };
-    let profile = active_value(&user, &global, "ProfileDir")?.to_owned();
-    let collection = active_value(&user, &global, "SceneCollectionFile")?.to_owned();
+    let available = choices(root)?;
+    let profile = profile_id.unwrap_or(&available.active_profile).to_owned();
+    let collection = collection_id
+        .unwrap_or(&available.active_collection)
+        .to_owned();
+    if !available.profiles.iter().any(|choice| choice.id == profile)
+        || !available
+            .collections
+            .iter()
+            .any(|choice| choice.id == collection)
+    {
+        bail!("Profil ou collection OBS indisponible.");
+    }
     let profile_file = find_active_file(
         root,
         &global,

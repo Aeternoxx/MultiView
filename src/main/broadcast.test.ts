@@ -110,11 +110,11 @@ afterEach(async () => {
 })
 
 describe('broadcast controller', () => {
-  it('persists custom OBS folders without starting the native worker', async () => {
+  it('persists custom OBS folders and refreshes the available choices', async () => {
     const paths = { obsConfig: join(root, 'profiles'), obsInstall: join(root, 'obs') }
     expect(await controller.command({ type: 'paths', paths })).toMatchObject({ paths })
     expect(new BroadcastController(vi.fn()).getState().paths).toEqual(paths)
-    expect(mock.spawn).not.toHaveBeenCalled()
+    expect(commands).toEqual(['choices'])
   })
 
   it('imports then restarts the worker, with playback stopped', async () => {

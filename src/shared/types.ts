@@ -85,10 +85,17 @@ export type BroadcastState = {
   obsVersion: string | null
   profile: string | null
   collection: string | null
+  profiles: { id: string; label: string }[]
+  collections: { id: string; label: string }[]
+  activeProfile: string | null
+  activeCollection: string | null
+  whepUrl: string
 }
 
 export type BroadcastCommand =
-  | { type: 'refresh' | 'import' | 'start' | 'stop' }
+  | { type: 'refresh' | 'start' | 'stop' }
+  | { type: 'import'; profile?: string; collection?: string }
+  | { type: 'preview'; enabled: boolean }
   | { type: 'select'; window: string }
   | { type: 'paths'; paths: BroadcastPaths }
 
