@@ -271,7 +271,7 @@ fn capture_in_scene<'a>(collection: &'a Value, scene: &'a Value) -> Result<(&'a 
     walk_scene(scene, &sources, &mut Vec::new(), &mut captures);
     if captures.len() != 1 {
         bail!(
-            "La scène sélectionnée doit contenir exactement une capture de jeu visible ({} trouvée(s)).",
+            "La scène sélectionnée doit contenir exactement une capture de jeu, de fenêtre ou d’écran visible ({} trouvée(s)).",
             captures.len()
         );
     }
@@ -307,7 +307,9 @@ fn walk_scene<'a>(
                     continue;
                 }
                 match source["id"].as_str() {
-                    Some("game_capture") => captures.push((source, item)),
+                    Some("game_capture" | "window_capture" | "monitor_capture") => {
+                        captures.push((source, item))
+                    }
                     Some("scene" | "group") => walk_scene(source, sources, parents, captures),
                     _ => {}
                 }
@@ -327,6 +329,22 @@ fn source_mix(source: &Value) -> Value {
 }
 
 fn capture_settings(source: &Value) -> Result<Value> {
+    if source["id"] != "game_capture" {
+        let mut capture = source["settings"].clone();
+        if !capture.is_object() {
+            bail!("Paramètres de capture OBS absents");
+        }
+        let (mode, key) = if source["id"] == "monitor_capture" {
+            ("display", "monitor_id")
+        } else {
+            ("application_window", "window")
+        };
+        capture["capture_mode"] = json!(mode);
+        if capture[key].is_null() {
+            capture[key] = json!("");
+        }
+        return Ok(capture);
+    }
     // OBS stores only settings differing from the game-capture module defaults.
     let mut capture = json!({
         "capture_mode": "any_fullscreen",

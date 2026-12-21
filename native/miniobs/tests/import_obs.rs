@@ -240,3 +240,93 @@ fn rejects_an_incompatible_service() {
     );
     assert!(result.is_err());
 }
+
+#[test]
+fn imports_display_and_application_window_capture() {
+    let fixture = Fixture::new();
+    let scene_path = fixture.0.join("basic/scenes/Game.json");
+    let mut scene = read_json(&scene_path).unwrap();
+    for (id, settings, mode, key, target) in [
+        (
+            "monitor_capture",
+            json!({"monitor_id": "DISPLAY-1", "capture_cursor": false}),
+            "display",
+            "monitor_id",
+            "DISPLAY-1",
+        ),
+        (
+            "window_capture",
+            json!({"window": "Browser:Chrome_WidgetWin_1:chrome.exe", "method": 2, "capture_audio": true}),
+            "application_window",
+            "window",
+            "Browser:Chrome_WidgetWin_1:chrome.exe",
+        ),
+    ] {
+        scene["sources"][1]["id"] = json!(id);
+        scene["sources"][1]["settings"] = settings.clone();
+        fs::write(&scene_path, serde_json::to_vec(&scene).unwrap()).unwrap();
+        let imported = import_obs::import(
+            &fixture.0,
+            json!({"obs_path": "C:/Custom/OBS", "video": {"framing": "fill"}}),
+        )
+        .unwrap();
+        let config: Config = serde_json::from_value(imported.config).unwrap();
+        config.validate().unwrap();
+        assert_eq!(config.capture_mode(), mode);
+        assert_eq!(config.source_id(), id);
+        assert_eq!(config.selection_key(), Some(key));
+        assert_eq!(config.target(), target);
+        for (key, value) in settings.as_object().unwrap() {
+            assert_eq!(&config.capture[key], value);
+        }
+    }
+}
+
+#[test]
+fn switches_capture_modes_without_losing_manual_targets() {
+    let fixture = Fixture::new();
+    let mut raw = import_obs::import(
+        &fixture.0,
+        json!({"obs_path": "C:/Custom/OBS", "video": {"framing": "fill"}}),
+    )
+    .unwrap()
+    .config;
+    for (mode, source, key) in [
+        ("display", "monitor_capture", Some("monitor_id")),
+        ("application_window", "window_capture", Some("window")),
+        ("application_fullscreen", "window_capture", None),
+        ("any_fullscreen", "game_capture", None),
+        ("window", "game_capture", Some("window")),
+    ] {
+        miniobs::config::change_capture_mode(&mut raw["capture"], mode);
+        let config: Config = serde_json::from_value(raw.clone()).unwrap();
+        config.validate().unwrap();
+        assert_eq!(config.capture_mode(), mode);
+        assert_eq!(config.source_id(), source);
+        assert_eq!(config.selection_key(), key);
+        if key == Some("window") {
+            assert_eq!(config.target(), "Game:Class:game.exe");
+        }
+        if mode == "display" {
+            raw["capture"]["monitor_id"] = json!("DISPLAY-1");
+        }
+        assert_eq!(raw["capture"]["monitor_id"], "DISPLAY-1");
+    }
+}
+
+#[test]
+fn restores_game_capture_defaults_when_switching_from_application_capture() {
+    let mut capture = json!({
+        "capture_mode": "application_window",
+        "window": "Game:Class:game.exe",
+        "priority": 1,
+        "method": 2
+    });
+    for mode in ["window", "any_fullscreen"] {
+        miniobs::config::change_capture_mode(&mut capture, mode);
+        assert_eq!(capture["capture_mode"], mode);
+        assert_eq!(capture["window"], "Game:Class:game.exe");
+        assert_eq!(capture["priority"], 2);
+        assert!(capture.get("method").is_none());
+    }
+}

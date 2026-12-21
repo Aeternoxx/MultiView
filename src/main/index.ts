@@ -94,7 +94,16 @@ function isBroadcastCommand(value: unknown): value is BroadcastCommand {
     case 'select':
       return typeof command.window === 'string'
     case 'mode':
-      return command.mode === 'window' || command.mode === 'any_fullscreen'
+      return (
+        typeof command.mode === 'string' &&
+        [
+          'window',
+          'any_fullscreen',
+          'application_window',
+          'application_fullscreen',
+          'display'
+        ].includes(command.mode)
+      )
     case 'paths': {
       if (!command.paths || typeof command.paths !== 'object') return false
       const paths = command.paths as Record<string, unknown>

@@ -176,8 +176,15 @@ impl Session {
         if !original.is_object() {
             bail!("Configuration de capture MiniOBS invalide.");
         }
-        original["capture_mode"] = imported["capture_mode"].clone();
-        original["window"] = imported["window"].clone();
+        if matches!(
+            imported["capture_mode"].as_str(),
+            Some("window" | "any_fullscreen")
+        ) {
+            original["capture_mode"] = imported["capture_mode"].clone();
+            original["window"] = imported["window"].clone();
+        } else {
+            original = imported;
+        }
         Ok(original)
     }
 
@@ -277,18 +284,34 @@ impl Session {
         }
         self.ensure_engine()?;
         let config = self.config.as_ref().unwrap();
-        let windows = if config.capture_mode() == "window" {
-            self.engine.as_ref().unwrap().windows()?
+        let windows = if let Some(key) = config.selection_key() {
+            self.engine
+                .as_ref()
+                .unwrap()
+                .targets(config.source_id(), key)?
         } else {
             Vec::new()
         };
-        let saved = self.state.selected.as_deref().unwrap_or(config.window());
-        let selected = find_window(
-            &windows,
-            saved,
-            config.capture["priority"].as_i64().unwrap_or(2),
-        )
-        .map(|w| w.value.clone());
+        let saved = self.state.selected.as_deref().unwrap_or(config.target());
+        let selected = if config.capture_mode() == "display" {
+            if saved.is_empty() && self.state.capture_override && windows.len() == 1 {
+                windows.first()
+            } else {
+                windows
+                    .iter()
+                    .find(|target| target.value.eq_ignore_ascii_case(saved))
+            }
+        } else {
+            let priority = config.capture["priority"].as_i64().unwrap_or(
+                if config.source_id() == "game_capture" {
+                    2
+                } else {
+                    0
+                },
+            );
+            find_window(&windows, saved, priority)
+        }
+        .map(|target| target.value.clone());
         if selected != self.state.selected && self.preview_requested {
             self.engine.as_mut().unwrap().clear();
         }
@@ -307,15 +330,17 @@ impl Session {
         if !self.state.capture_override {
             bail!("Activez la surcharge de capture avant de modifier la fenêtre.");
         }
-        if self.state.capture_mode != Some("window") {
-            bail!("Sélectionnez le mode fenêtre spécifique.");
-        }
+        let key = self
+            .config
+            .as_ref()
+            .and_then(Config::selection_key)
+            .context("Sélectionnez un mode de capture manuel.")?;
         self.refresh()?;
         if !self.state.windows.iter().any(|w| w.value == value) {
-            bail!("La fenêtre sélectionnée n'est plus disponible.");
+            bail!("La cible sélectionnée n’est plus disponible.");
         }
-        save_capture_setting(&self.path, &mut self.raw, "window", value)?;
-        self.config.as_mut().unwrap().capture["window"] = json!(value);
+        save_capture_setting(&self.path, &mut self.raw, key, value)?;
+        self.config.as_mut().unwrap().capture[key] = json!(value);
         self.state.selected = Some(value.to_owned());
         self.state.error = None;
         if self.preview_requested {
@@ -332,7 +357,7 @@ impl Session {
         if !self.state.capture_override {
             bail!("Activez la surcharge de capture avant de modifier le mode.");
         }
-        if !matches!(mode, "window" | "any_fullscreen") {
+        if !miniobs::config::valid_capture_mode(mode) {
             bail!("Mode de capture non pris en charge.");
         }
         let config = self
@@ -342,8 +367,16 @@ impl Session {
         if config.capture_mode() == mode {
             return self.refresh();
         }
-        save_capture_setting(&self.path, &mut self.raw, "capture_mode", mode)?;
-        config.capture["capture_mode"] = json!(mode);
+        {
+            let _lock = lock_config(&self.path)?;
+            let mut raw = read_json(&self.path)?;
+            miniobs::config::change_capture_mode(&mut raw["capture"], mode);
+            let updated: Config = serde_json::from_value(raw.clone())?;
+            updated.validate()?;
+            write_json(&self.path, &raw)?;
+            self.raw = raw;
+            *config = updated;
+        }
         self.state.capture_mode = Some(config.capture_mode());
         self.state.selected = None;
         if self.preview_requested {
@@ -356,8 +389,8 @@ impl Session {
 
     fn capture_window(&self) -> Option<&str> {
         match self.state.capture_mode {
-            Some("any_fullscreen") => Some(""),
-            Some("window") => self.state.selected.as_deref(),
+            Some("any_fullscreen" | "application_fullscreen") => Some(""),
+            Some("window" | "application_window" | "display") => self.state.selected.as_deref(),
             _ => None,
         }
     }
@@ -369,15 +402,17 @@ impl Session {
         self.refresh()?;
         let selected = self
             .capture_window()
-            .context("Choisissez une fenêtre disponible.")?
+            .context("Choisissez une cible de capture disponible.")?
             .to_owned();
         let config = self
             .config
             .as_mut()
             .context("Importez la configuration OBS.")?;
-        if self.state.capture_override && config.capture_mode() == "window" {
-            save_capture_setting(&self.path, &mut self.raw, "window", &selected)?;
-            config.capture["window"] = json!(selected);
+        if self.state.capture_override {
+            if let Some(key) = config.selection_key() {
+                save_capture_setting(&self.path, &mut self.raw, key, &selected)?;
+                config.capture[key] = json!(selected);
+            }
         }
         self.state.warning = None;
         if config.audio.disable_windows_ducking {
@@ -430,6 +465,9 @@ impl Session {
     }
 
     fn tick(&mut self) {
+        if let Some(engine) = self.engine.as_mut() {
+            engine.sync_fullscreen();
+        }
         if !self.active() {
             return;
         }
@@ -530,8 +568,15 @@ impl Session {
         let mut value = imported.config;
         let original_capture = value["capture"].clone();
         if preserve_override {
-            value["capture"]["capture_mode"] = overridden_capture["capture_mode"].clone();
-            value["capture"]["window"] = overridden_capture["window"].clone();
+            let mode = overridden_capture["capture_mode"]
+                .as_str()
+                .unwrap_or("window");
+            miniobs::config::change_capture_mode(&mut value["capture"], mode);
+            for key in ["window", "monitor_id"] {
+                if overridden_capture[key].is_string() {
+                    value["capture"][key] = overridden_capture[key].clone();
+                }
+            }
         }
         value["capture_override"] = json!(preserve_override);
         value["_import"] = json!({

@@ -31,19 +31,17 @@ export function BroadcastPage({
       )}
       {!state && <p className="modal-hint">{localError || t('broadcast.busy')}</p>}
       {state?.supported && (
-        <div
-          className={
-            state.engine === 'gsr'
-              ? 'broadcast-content broadcast-content-wide'
-              : 'broadcast-content'
-          }
-        >
-          {state.engine === 'gsr' ? (
-            <GsrBroadcastSettings broadcast={broadcast} />
-          ) : (
-            <MiniObsBroadcastSettings broadcast={broadcast} />
-          )}
-          <BroadcastPreview state={state} visible={visible} iceServers={iceServers} />
+        <div className="broadcast-content">
+          <div className="broadcast-settings-column">
+            {state.engine === 'gsr' ? (
+              <GsrBroadcastSettings broadcast={broadcast} />
+            ) : (
+              <MiniObsBroadcastSettings broadcast={broadcast} />
+            )}
+          </div>
+          <div className="broadcast-preview-column">
+            <BroadcastPreview state={state} visible={visible} iceServers={iceServers} />
+          </div>
         </div>
       )}
     </section>

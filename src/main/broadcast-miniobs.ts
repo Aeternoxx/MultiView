@@ -4,7 +4,13 @@ import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, normalize } from 'node:path'
 import { createInterface } from 'node:readline'
-import type { BroadcastCommand, BroadcastPaths, BroadcastState, CaptureMode } from '../shared/types'
+import {
+  isAutomaticCaptureMode,
+  type BroadcastCommand,
+  type BroadcastPaths,
+  type BroadcastState,
+  type CaptureMode
+} from '../shared/types'
 import { BroadcastEngine, EMPTY_STATE, whepFromWhip } from './broadcast-engine'
 
 type NativeState = Omit<
@@ -266,7 +272,7 @@ export class MiniObsEngine extends BroadcastEngine {
     this.update(EMPTY_STATE)
     try {
       await this.request('refresh')
-      if (resume && (this.state.captureMode === 'any_fullscreen' || this.state.selected))
+      if (resume && (isAutomaticCaptureMode(this.state.captureMode) || this.state.selected))
         await this.request('start')
       if (this.previewEnabled) await this.request('preview', { enabled: true })
     } catch (error) {
@@ -279,7 +285,7 @@ export class MiniObsEngine extends BroadcastEngine {
         await writeFile(temporary, backup)
         await rename(temporary, this.configFile)
         await this.request('refresh')
-        if (resume && (this.state.captureMode === 'any_fullscreen' || this.state.selected))
+        if (resume && (isAutomaticCaptureMode(this.state.captureMode) || this.state.selected))
           await this.request('start')
         if (this.previewEnabled) await this.request('preview', { enabled: true })
       }

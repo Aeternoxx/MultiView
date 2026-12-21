@@ -12,7 +12,24 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use windows_sys::Win32::System::LibraryLoader::SetDllDirectoryW;
+use windows_sys::Win32::{
+    Foundation::{CloseHandle, HWND, RECT},
+    Graphics::{
+        Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS},
+        Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST},
+    },
+    System::{
+        LibraryLoader::SetDllDirectoryW,
+        Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION},
+    },
+    UI::{
+        HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2},
+        WindowsAndMessaging::{
+            GetClassNameW, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
+            IsWindowVisible,
+        },
+    },
+};
 
 type Handle = *mut c_void;
 
@@ -143,6 +160,7 @@ obs_api! {
     obs_data_release(Handle);
     obs_source_create_private(*const c_char, *const c_char, Handle) -> Handle;
     obs_source_release(Handle);
+    obs_source_update(Handle, Handle);
     obs_source_get_width(Handle) -> u32;
     obs_source_set_audio_mixers(Handle, u32);
     obs_source_set_volume(Handle, f32);
@@ -154,6 +172,7 @@ obs_api! {
     obs_scene_get_source(Handle) -> Handle;
     obs_scene_release(Handle);
     obs_sceneitem_set_alignment(Handle, u32);
+    obs_sceneitem_set_visible(Handle, bool) -> bool;
     obs_sceneitem_set_bounds(Handle, *const Vec2);
     obs_sceneitem_set_bounds_type(Handle, i32);
     obs_sceneitem_set_bounds_alignment(Handle, u32);
@@ -253,6 +272,100 @@ pub fn find_window<'a>(
     matching.next().is_none().then_some(candidate)
 }
 
+// Use the visible frame in physical pixels so a maximized window on the work
+// area is not treated as fullscreen, even on a scaled or secondary monitor.
+fn fullscreen_window(window: HWND) -> Option<String> {
+    unsafe {
+        if window.is_null() || IsWindowVisible(window) == 0 || IsIconic(window) != 0 {
+            return None;
+        }
+        let mut frame: RECT = std::mem::zeroed();
+        if DwmGetWindowAttribute(
+            window,
+            DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+            (&mut frame as *mut RECT).cast(),
+            std::mem::size_of::<RECT>() as u32,
+        ) < 0
+        {
+            return None;
+        }
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        let dpi = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let monitor_available = GetMonitorInfoW(
+            MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+            &mut info,
+        );
+        if !dpi.is_null() {
+            SetThreadDpiAwarenessContext(dpi);
+        }
+        if monitor_available == 0 {
+            return None;
+        }
+        let monitor = info.rcMonitor;
+        if ![
+            frame.left - monitor.left,
+            frame.top - monitor.top,
+            frame.right - monitor.right,
+            frame.bottom - monitor.bottom,
+        ]
+        .iter()
+        .all(|difference| difference.abs() <= 2)
+        {
+            return None;
+        }
+        let mut title = [0u16; 1024];
+        let mut class = [0u16; 256];
+        let title_len = GetWindowTextW(window, title.as_mut_ptr(), title.len() as i32);
+        let class_len = GetClassNameW(window, class.as_mut_ptr(), class.len() as i32);
+        if title_len <= 0 || class_len <= 0 {
+            return None;
+        }
+        let title = String::from_utf16_lossy(&title[..title_len as usize]);
+        let class = String::from_utf16_lossy(&class[..class_len as usize]);
+        if matches!(
+            class.as_str(),
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+        ) {
+            return None;
+        }
+        let mut pid = 0;
+        GetWindowThreadProcessId(window, &mut pid);
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let mut path = vec![0u16; 32768];
+        let mut length = path.len() as u32;
+        let success = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut length);
+        CloseHandle(process);
+        if success == 0 {
+            return None;
+        }
+        let path = String::from_utf16_lossy(&path[..length as usize]);
+        let exe = Path::new(&path).file_name()?.to_str()?;
+        if exe.eq_ignore_ascii_case("MultiView.exe")
+            || exe.eq_ignore_ascii_case("miniobs-worker.exe")
+        {
+            return None;
+        }
+        let escape = |part: &str| part.replace('#', "#22").replace(':', "#3A");
+        Some(format!(
+            "{}:{}:{}",
+            escape(&title),
+            escape(&class),
+            escape(exe)
+        ))
+    }
+}
+
+struct FullscreenCapture {
+    item: Handle,
+    window: HWND,
+    target: String,
+    next_check: Instant,
+}
+
 pub struct Engine {
     api: Api,
     initialized: bool,
@@ -264,6 +377,7 @@ pub struct Engine {
     output: Handle,
     stopped: Box<AtomicBool>,
     preview: Option<Box<Preview>>,
+    fullscreen: Option<FullscreenCapture>,
 }
 
 unsafe extern "C" fn output_stopped(data: Handle, _: Handle) {
@@ -323,6 +437,7 @@ impl Engine {
                 output: null_mut(),
                 stopped: Box::new(AtomicBool::new(true)),
                 preview: None,
+                fullscreen: None,
             };
             if !(engine.api.obs_startup)(c("fr-FR").as_ptr(), obs_path(state).as_ptr(), null_mut())
             {
@@ -427,16 +542,16 @@ impl Engine {
         unsafe { string((self.api.obs_get_version_string)()) }
     }
 
-    pub fn windows(&self) -> Result<Vec<CaptureWindow>> {
+    pub fn targets(&self, source_id: &str, key: &str) -> Result<Vec<CaptureWindow>> {
         unsafe {
             let properties = required(
-                (self.api.obs_get_source_properties)(c("game_capture").as_ptr()),
-                "les propriétés de capture de jeu",
+                (self.api.obs_get_source_properties)(c(source_id).as_ptr()),
+                "les propriétés de capture",
             )?;
-            let property = (self.api.obs_properties_get)(properties, c("window").as_ptr());
+            let property = (self.api.obs_properties_get)(properties, c(key).as_ptr());
             if property.is_null() {
                 (self.api.obs_properties_destroy)(properties);
-                bail!("La liste des fenêtres de capture OBS est indisponible.");
+                bail!("La liste des cibles de capture OBS est indisponible.");
             }
             let mut windows = Vec::new();
             for i in 0..(self.api.obs_property_list_item_count)(property) {
@@ -444,7 +559,7 @@ impl Engine {
                     continue;
                 }
                 let value = string((self.api.obs_property_list_item_string)(property, i));
-                if !value.is_empty() {
+                if !value.is_empty() && value != "DUMMY" {
                     windows.push(CaptureWindow {
                         label: string((self.api.obs_property_list_item_name)(property, i)),
                         value,
@@ -482,11 +597,21 @@ impl Engine {
         preview_only: bool,
     ) -> Result<()> {
         let mut settings = config.capture.clone();
-        settings["window"] = json!(window);
+        let automatic = config.capture_mode() == "application_fullscreen";
+        let key = config.selection_key().unwrap_or("window");
+        settings[key] = json!(window);
+        if config.source_id() != "game_capture" {
+            settings.as_object_mut().unwrap().remove("capture_mode");
+        }
+        if automatic {
+            settings["window"] = json!("");
+            settings["priority"] = json!(1); // OBS requires a matching title.
+            settings["method"] = json!(2); // Windows Graphics Capture.
+        }
         if preview_only {
             settings["capture_audio"] = json!(false);
         }
-        self.source = self.create_source("game_capture", "Capture de jeu", &settings)?;
+        self.source = self.create_source(config.source_id(), "Capture", &settings)?;
         self.apply_audio_mix(self.source, config, "capture");
         self.scene = required(
             (self.api.obs_scene_create_private)(c("MiniOBS").as_ptr()),
@@ -496,7 +621,16 @@ impl Engine {
             (self.api.obs_scene_add)(self.scene, self.source),
             "la capture dans la scène",
         )?;
-        // Center the game in the canvas. On a 3440x1440 source, fill reproduces the OBS scene's central crop.
+        if automatic {
+            (self.api.obs_sceneitem_set_visible)(item, false);
+            self.fullscreen = Some(FullscreenCapture {
+                item,
+                window: null_mut(),
+                target: String::new(),
+                next_check: Instant::now(),
+            });
+        }
+        // Center the capture in the canvas. On a 3440x1440 source, fill reproduces the OBS scene's central crop.
         (self.api.obs_sceneitem_set_alignment)(item, 5); // top-left origin
         (self.api.obs_sceneitem_set_bounds_alignment)(item, 0); // center
         let bounds = Vec2 {
@@ -689,8 +823,55 @@ impl Engine {
         !self.output.is_null() && unsafe { (self.api.obs_output_reconnecting)(self.output) }
     }
 
+    pub fn sync_fullscreen(&mut self) {
+        let Some(state) = self.fullscreen.as_ref() else {
+            return;
+        };
+        if state.next_check > Instant::now() {
+            return;
+        }
+        let foreground = unsafe { GetForegroundWindow() };
+        let mut candidate = fullscreen_window(foreground).map(|target| (foreground, target));
+        if candidate.is_none() {
+            candidate = fullscreen_window(state.window).map(|target| (state.window, target));
+        }
+        // Only use a window enumerated by OBS, with an unambiguous title.
+        let candidate = candidate.and_then(|(window, target)| {
+            let targets = self.targets("window_capture", "window").ok()?;
+            let title = target.split(':').next()?;
+            let mut matching = targets.iter().filter(|entry| {
+                entry
+                    .value
+                    .split(':')
+                    .next()
+                    .is_some_and(|part| part.eq_ignore_ascii_case(title))
+            });
+            let entry = matching.next()?;
+            (entry.value.eq_ignore_ascii_case(&target) && matching.next().is_none())
+                .then(|| (window, entry.value.clone()))
+        });
+        let state = self.fullscreen.as_mut().unwrap();
+        state.next_check = Instant::now() + Duration::from_millis(250);
+        let (window, target) = candidate.unwrap_or((null_mut(), String::new()));
+        if target != state.target {
+            unsafe {
+                (self.api.obs_sceneitem_set_visible)(state.item, false);
+                if let Ok(data) = self.api.data(&json!({"window": target})) {
+                    (self.api.obs_source_update)(self.source, data.handle);
+                    (self.api.obs_sceneitem_set_visible)(state.item, !target.is_empty());
+                    state.target = target;
+                }
+            }
+        }
+        state.window = window;
+    }
+
     pub fn captured(&self) -> bool {
-        !self.source.is_null() && unsafe { (self.api.obs_source_get_width)(self.source) > 0 }
+        self.fullscreen
+            .as_ref()
+            .is_none_or(|capture| !capture.target.is_empty())
+            && !self.source.is_null()
+            && unsafe { (self.api.obs_source_get_width)(self.source) > 0 }
     }
 
     pub fn bytes(&self) -> u64 {
@@ -782,6 +963,7 @@ impl Engine {
             return;
         }
         self.stop_preview();
+        self.fullscreen = None;
         unsafe {
             if !self.output.is_null() {
                 if !self.stopped() {

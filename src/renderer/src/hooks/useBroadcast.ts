@@ -1,3 +1,4 @@
+import { isAutomaticCaptureMode } from '@shared/types'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   BroadcastCommand,
@@ -123,8 +124,8 @@ export function useBroadcast(): BroadcastModel {
       ? /^https?:\/\/[^\s]+$/i.test((gsrDraft?.url ?? state.whipUrl).trim())
       : Boolean(
           state?.configured &&
-          (state.captureMode === 'any_fullscreen' ||
-            (state.captureMode === 'window' &&
+          (isAutomaticCaptureMode(state.captureMode) ||
+            (state.captureMode &&
               state.selected &&
               state.windows.some((candidate) => candidate.value === state.selected)))
         )

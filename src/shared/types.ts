@@ -61,7 +61,12 @@ export type BroadcastPaths = {
 }
 
 export type CaptureWindow = { label: string; value: string }
-export type CaptureMode = 'window' | 'any_fullscreen'
+export type CaptureMode =
+  'window' | 'any_fullscreen' | 'application_window' | 'application_fullscreen' | 'display'
+
+export function isAutomaticCaptureMode(mode: CaptureMode | null): boolean {
+  return mode === 'any_fullscreen' || mode === 'application_fullscreen'
+}
 export type ObsChoice = { id: string; label: string }
 export type ObsCollection = ObsChoice & { scenes: ObsChoice[]; activeScene: string | null }
 

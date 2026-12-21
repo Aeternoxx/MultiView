@@ -115,12 +115,12 @@ impl Config {
         {
             bail!("Configuration vidéo non prise en charge.");
         }
-        if !matches!(
-            self.capture["capture_mode"].as_str(),
-            Some("window" | "any_fullscreen")
-        ) || self.capture["window"].as_str().is_none()
+        if !valid_capture_mode(self.capture["capture_mode"].as_str().unwrap_or(""))
+            || self
+                .selection_key()
+                .is_some_and(|key| self.capture[key].as_str().is_none())
         {
-            bail!("La capture doit utiliser le mode plein écran ou fenêtre spécifique.");
+            bail!("Mode ou cible de capture non pris en charge.");
         }
         let a = &self.audio;
         if a.channels != "stereo" || !matches!(a.sample_rate, 44100 | 48000) {
@@ -145,10 +145,63 @@ impl Config {
     }
 
     pub fn capture_mode(&self) -> &'static str {
-        if self.capture["capture_mode"] == "any_fullscreen" {
-            "any_fullscreen"
-        } else {
-            "window"
+        match self.capture["capture_mode"].as_str() {
+            Some("any_fullscreen") => "any_fullscreen",
+            Some("application_fullscreen") => "application_fullscreen",
+            Some("application_window") => "application_window",
+            Some("display") => "display",
+            _ => "window",
+        }
+    }
+
+    pub fn source_id(&self) -> &'static str {
+        source_id(self.capture_mode())
+    }
+
+    pub fn selection_key(&self) -> Option<&'static str> {
+        match self.capture_mode() {
+            "window" | "application_window" => Some("window"),
+            "display" => Some("monitor_id"),
+            _ => None,
+        }
+    }
+
+    pub fn target(&self) -> &str {
+        self.selection_key()
+            .and_then(|key| self.capture[key].as_str())
+            .unwrap_or("")
+    }
+}
+
+pub fn valid_capture_mode(mode: &str) -> bool {
+    matches!(
+        mode,
+        "window" | "any_fullscreen" | "application_window" | "application_fullscreen" | "display"
+    )
+}
+
+fn source_id(mode: &str) -> &'static str {
+    match mode {
+        "application_window" | "application_fullscreen" => "window_capture",
+        "display" => "monitor_capture",
+        _ => "game_capture",
+    }
+}
+
+pub fn change_capture_mode(capture: &mut Value, mode: &str) {
+    let previous = capture["capture_mode"].as_str().unwrap_or("window");
+    if source_id(previous) != source_id(mode) {
+        let settings = capture.as_object_mut().unwrap();
+        settings.remove("method");
+        settings.remove("priority");
+        if source_id(mode) == "game_capture" {
+            settings.insert("priority".to_owned(), Value::from(2));
+        }
+    }
+    capture["capture_mode"] = Value::String(mode.to_owned());
+    for key in ["window", "monitor_id"] {
+        if !capture[key].is_string() {
+            capture[key] = Value::String(String::new());
         }
     }
 }

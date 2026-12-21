@@ -1,4 +1,4 @@
-import type { CaptureMode } from '@shared/types'
+import { isAutomaticCaptureMode, type CaptureMode } from '@shared/types'
 import type { BroadcastModel } from '../hooks/useBroadcast'
 import { useI18n } from '../i18n'
 import { BroadcastControls } from './BroadcastControls'
@@ -30,6 +30,9 @@ export function MiniObsBroadcastSettings({
   } = broadcast
 
   if (!state || !paths) return null
+  const automatic = isAutomaticCaptureMode(state.captureMode)
+  const display = state.captureMode === 'display'
+  const game = state.captureMode === 'window' || state.captureMode === 'any_fullscreen'
   return (
     <>
       <section className="broadcast-card">
@@ -231,39 +234,59 @@ export function MiniObsBroadcastSettings({
           <label className="modal-field">
             <span>{t('broadcast.captureMode')}</span>
             <select
-              value={state.captureMode ?? 'window'}
+              value={game ? 'window' : (state.captureMode ?? 'application_window')}
               disabled={active || busy || !state.configured || !!pathsChanged}
               onChange={(event) =>
                 void run({ type: 'mode', mode: event.target.value as CaptureMode })
               }
             >
-              <option value="any_fullscreen">{t('broadcast.captureFullscreen')}</option>
-              <option value="window">{t('broadcast.captureSpecificWindow')}</option>
+              <option value="application_fullscreen">{t('broadcast.captureFullscreen')}</option>
+              <option value="application_window">{t('broadcast.captureSpecificWindow')}</option>
+              <option value="display">{t('broadcast.captureDisplay')}</option>
+              <option value="window">{t('broadcast.captureGame')}</option>
             </select>
           </label>
+          {game && (
+            <label className="modal-field">
+              <span>{t('broadcast.gameCaptureMode')}</span>
+              <select
+                value={state.captureMode ?? 'window'}
+                disabled={active || busy || !state.configured || !!pathsChanged}
+                onChange={(event) =>
+                  void run({ type: 'mode', mode: event.target.value as CaptureMode })
+                }
+              >
+                <option value="window">{t('broadcast.captureGameWindow')}</option>
+                <option value="any_fullscreen">{t('broadcast.captureGameFullscreen')}</option>
+              </select>
+            </label>
+          )}
           <div className="modal-field">
-            {state.captureMode !== 'any_fullscreen' && (
+            {!automatic && (
               <label htmlFor="broadcast-window">
-                <span>{t('broadcast.window')}</span>
+                <span>
+                  {t(display ? 'broadcast.display' : game ? 'broadcast.game' : 'broadcast.window')}
+                </span>
               </label>
             )}
             <div className="broadcast-path">
-              {state.captureMode !== 'any_fullscreen' && (
+              {!automatic && (
                 <select
                   id="broadcast-window"
                   value={state.selected || ''}
                   disabled={
-                    active ||
-                    busy ||
-                    !state.configured ||
-                    state.captureMode !== 'window' ||
-                    !state.windows.length ||
-                    !!pathsChanged
+                    active || busy || !state.configured || !state.windows.length || !!pathsChanged
                   }
                   onChange={(event) => void run({ type: 'select', window: event.target.value })}
                 >
                   <option value="" disabled>
-                    {t('broadcast.chooseWindow')}
+                    {t(
+                      display
+                        ? 'broadcast.chooseDisplay'
+                        : game
+                          ? 'broadcast.chooseGame'
+                          : 'broadcast.chooseWindow'
+                    )}
                   </option>
                   {state.windows.map((capture) => (
                     <option key={capture.value} value={capture.value}>
@@ -283,8 +306,10 @@ export function MiniObsBroadcastSettings({
               </button>
             </div>
           </div>
-          {state.captureMode === 'any_fullscreen' && (
-            <p className="modal-hint">{t('broadcast.fullscreenHint')}</p>
+          {automatic && (
+            <p className="modal-hint">
+              {t(game ? 'broadcast.gameFullscreenHint' : 'broadcast.applicationFullscreenHint')}
+            </p>
           )}
           <BroadcastControls broadcast={broadcast} />
         </section>
