@@ -3,12 +3,7 @@ import { join } from 'path'
 import { watchKwinMinimized } from './linux-window-focus'
 import { is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import type {
-  GridWindowKind,
-  GridWindowStream,
-  StreamWindowPayload,
-  StreamWindowUpdate
-} from '../shared/types'
+import type { GridWindowStream, StreamWindowPayload, StreamWindowUpdate } from '../shared/types'
 import { clearStreamLayout, isPinned, readSettings, setPinned, updateSettings } from './settings'
 
 type FloatingWindowEntry = {
@@ -29,10 +24,10 @@ type StreamWindowEntry = FloatingWindowEntry & {
 type GridWindowEntry = FloatingWindowEntry & { streams: GridWindowStream[] }
 
 const streamWindows = new Map<string, StreamWindowEntry>()
-const gridWindows = new Map<GridWindowKind, GridWindowEntry>()
+let liveGridWindow: GridWindowEntry | null = null
 
 function floatingWindows(): FloatingWindowEntry[] {
-  return [...streamWindows.values(), ...gridWindows.values()]
+  return liveGridWindow ? [...streamWindows.values(), liveGridWindow] : [...streamWindows.values()]
 }
 
 let mainWindow: BrowserWindow | null = null
@@ -421,7 +416,7 @@ function initializeFloatingWindow(entry: FloatingWindowEntry): void {
 }
 
 function stopFloatingPollingIfEmpty(): void {
-  if (streamWindows.size !== 0 || gridWindows.size !== 0) return
+  if (streamWindows.size !== 0 || liveGridWindow) return
   stopHoverPolling()
   if (focusTimer) {
     clearTimeout(focusTimer)
@@ -522,44 +517,41 @@ export function openStreamWindow(payload: StreamWindowPayload): void {
   })
 }
 
-export function getGridWindowKind(senderId: number): GridWindowKind | undefined {
-  for (const [kind, entry] of gridWindows) {
-    if (!entry.window.isDestroyed() && entry.window.webContents.id === senderId) return kind
-  }
-  return undefined
+export function isGridWindowSender(senderId: number): boolean {
+  const window = liveGridWindow?.window
+  return Boolean(window && !window.isDestroyed() && window.webContents.id === senderId)
 }
 
-export function getGridWindowStreams(kind: GridWindowKind): GridWindowStream[] {
-  return gridWindows.get(kind)?.streams ?? []
+export function getGridWindowStreams(): GridWindowStream[] {
+  return liveGridWindow?.streams ?? []
 }
 
-export function updateGridWindow(kind: GridWindowKind, streams: GridWindowStream[]): void {
-  const entry = gridWindows.get(kind)
+export function updateGridWindow(streams: GridWindowStream[]): void {
+  const entry = liveGridWindow
   if (!entry || entry.window.isDestroyed()) return
   entry.streams = streams
   entry.window.webContents.send('grid-window-streams', streams)
 }
 
-export function openGridWindow(kind: GridWindowKind, streams: GridWindowStream[]): void {
-  const existing = gridWindows.get(kind)
+export function openGridWindow(streams: GridWindowStream[]): void {
+  const existing = liveGridWindow
   if (existing && !existing.window.isDestroyed()) {
-    updateGridWindow(kind, streams)
+    updateGridWindow(streams)
     existing.window.show()
     existing.window.focus()
     return
   }
 
   const settings = readSettings()
-  const pinnedKey = kind === 'live' ? 'livePinned' : 'spectatorPinned'
-  const bounds = safeBounds(settings[kind], { width: 900, height: 560 })
-  const pinned = settings[pinnedKey] ?? true
+  const bounds = safeBounds(settings.live, { width: 900, height: 560 })
+  const pinned = settings.livePinned ?? true
   const window = new BrowserWindow({
     ...bounds,
     minWidth: 360,
     minHeight: 230,
     show: false,
     frame: false,
-    title: kind === 'live' ? 'MultiView — Live' : 'MultiView — Spectator',
+    title: 'MultiView — Live',
     backgroundColor: '#050609',
     icon,
     useContentSize: true,
@@ -579,7 +571,7 @@ export function openGridWindow(kind: GridWindowKind, streams: GridWindowStream[]
     fullscreen: false,
     clickThrough: false
   }
-  gridWindows.set(kind, entry)
+  liveGridWindow = entry
   initializeFloatingWindow(entry)
 
   const persistBounds = (): void => {
@@ -587,17 +579,17 @@ export function openGridWindow(kind: GridWindowKind, streams: GridWindowStream[]
     const bounds = window.getBounds()
     if (onScreen(bounds))
       updateSettings((settings) => {
-        settings[kind] = bounds
+        settings.live = bounds
       })
   }
   window.on('move', persistBounds)
   window.on('resize', persistBounds)
   window.on('ready-to-show', () => window.show())
   window.on('closed', () => {
-    if (gridWindows.get(kind) !== entry) return
-    gridWindows.delete(kind)
+    if (liveGridWindow !== entry) return
+    liveGridWindow = null
     stopFloatingPollingIfEmpty()
-    sendToMain('grid-window-closed', { kind, returned: entry.returning })
+    sendToMain('grid-window-closed', entry.returning)
     if (entry.returning) {
       const main = getMainWindow()
       if (main) {
@@ -611,21 +603,21 @@ export function openGridWindow(kind: GridWindowKind, streams: GridWindowStream[]
     if (isMainFrame && code !== -3 && !window.isDestroyed()) window.close()
   })
 
-  loadRenderer(window, { gridPopup: kind, gridPinned: pinned ? '1' : '0' })
+  loadRenderer(window, { gridPopup: 'live', gridPinned: pinned ? '1' : '0' })
 }
 
-export function closeGridWindow(kind: GridWindowKind, returnToApp: boolean): void {
-  const entry = gridWindows.get(kind)
+export function closeGridWindow(returnToApp: boolean): void {
+  const entry = liveGridWindow
   if (!entry || entry.window.isDestroyed()) return
   entry.returning = returnToApp
   entry.window.close()
 }
 
-export function setGridWindowPinned(kind: GridWindowKind, pinned: boolean): void {
-  const entry = gridWindows.get(kind)
+export function setGridWindowPinned(pinned: boolean): void {
+  const entry = liveGridWindow
   if (!entry || entry.window.isDestroyed()) return
   updateSettings((settings) => {
-    settings[kind === 'live' ? 'livePinned' : 'spectatorPinned'] = pinned
+    settings.livePinned = pinned
   })
   entry.pinned = pinned
   entry.window.setAlwaysOnTop(pinned, 'screen-saver')
@@ -633,8 +625,8 @@ export function setGridWindowPinned(kind: GridWindowKind, pinned: boolean): void
   applyPointerMode()
 }
 
-export function toggleGridWindowFullscreen(kind: GridWindowKind): void {
-  const window = gridWindows.get(kind)?.window
+export function toggleGridWindowFullscreen(): void {
+  const window = liveGridWindow?.window
   if (window && !window.isDestroyed()) window.setFullScreen(!window.isFullScreen())
 }
 
@@ -667,7 +659,7 @@ export function returnStreamToApp(id: string): void {
 
   sendToMain('stream-window-returned', id)
 
-  const live = gridWindows.get('live')
+  const live = liveGridWindow
   const window =
     live?.streams.some((stream) => stream.id === id) && !live.window.isDestroyed()
       ? live.window
@@ -735,11 +727,9 @@ export function closeAllStreamWindows(): void {
 
   streamWindows.clear()
 
-  const grids = [...gridWindows.values()]
-  gridWindows.clear()
-  for (const entry of grids) {
-    if (!entry.window.isDestroyed()) entry.window.destroy()
-  }
+  const grid = liveGridWindow
+  liveGridWindow = null
+  if (grid && !grid.window.isDestroyed()) grid.window.destroy()
 }
 
 export function forgetStreamLayout(id: string): void {

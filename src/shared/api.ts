@@ -6,7 +6,6 @@ import type {
   BroadcastState,
   ImportedStreams,
   GridWindowAction,
-  GridWindowKind,
   GridWindowStream,
   Stream,
   StreamWindowPayload,
@@ -21,20 +20,16 @@ export type MultiviewApi = {
   getAppState: () => Promise<AppState>
   setMainMinimumWidth: (width: number) => Promise<void>
   openStreamWindow: (stream: StreamWindowPayload) => Promise<void>
-  openGridWindow: (kind: GridWindowKind, streams: GridWindowStream[]) => Promise<void>
-  updateGridWindow: (kind: GridWindowKind, streams: GridWindowStream[]) => Promise<void>
+  openGridWindow: (streams: GridWindowStream[]) => Promise<void>
+  updateGridWindow: (streams: GridWindowStream[]) => Promise<void>
   getGridWindowStreams: () => Promise<GridWindowStream[]>
-  closeGridWindow: (kind: GridWindowKind, returnToApp: boolean) => Promise<void>
+  closeGridWindow: (returnToApp: boolean) => Promise<void>
   setGridWindowPinned: (pinned: boolean) => Promise<void>
   toggleGridWindowFullscreen: () => Promise<void>
   gridWindowAction: (action: GridWindowAction) => Promise<void>
   onGridWindowStreams: (callback: (streams: GridWindowStream[]) => void) => () => void
-  onGridWindowClosed: (
-    callback: (event: { kind: GridWindowKind; returned: boolean }) => void
-  ) => () => void
-  onGridWindowAction: (
-    callback: (event: { kind: GridWindowKind; action: GridWindowAction }) => void
-  ) => () => void
+  onGridWindowClosed: (callback: (returned: boolean) => void) => () => void
+  onGridWindowAction: (callback: (action: GridWindowAction) => void) => () => void
   closeStreamWindow: (id: string) => Promise<void>
   returnToApp: (id: string) => Promise<void>
   setStreamWindowAspectRatio: (id: string, ratio: number) => Promise<void>

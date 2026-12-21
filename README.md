@@ -7,7 +7,7 @@
 ## ✨ Features
 
 - **Multiple streams** — watch several friends' views at once, in the Live grid or launched directly as floating windows.
-- **Spectator mode** — select available streams and watch them in an adaptive grid that can move into a single floating window.
+- **Live grid** — select available streams and move the resizable grid into a single floating window.
 - **Floating windows** — detach any stream above your game, pin it on top, resize it, fullscreen it, return it to the app later.
 - **Game-safe overlay** — pinned windows turn click-through as soon as another application (a game) owns the focus, so mouse and keyboard stay with the game.
 - **Audio and statistics** — adjust, mute or solo each stream; watch bitrate, FPS, resolution, jitter and dropped frames.

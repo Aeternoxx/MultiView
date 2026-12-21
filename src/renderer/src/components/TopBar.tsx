@@ -4,7 +4,7 @@ import type { BroadcastModel } from '../hooks/useBroadcast'
 import { BroadcastControls } from './BroadcastControls'
 import { Icon } from './Icon'
 
-const views = ['library', 'live', 'spectator', 'broadcast'] as const
+const views = ['library', 'live', 'broadcast'] as const
 export type MainView = (typeof views)[number]
 
 type TopBarProps = {

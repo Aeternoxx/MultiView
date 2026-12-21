@@ -11,7 +11,6 @@ import type {
   AppState,
   AudioState,
   GridWindowAction,
-  GridWindowKind,
   GridWindowStream,
   Stream
 } from '@shared/types'
@@ -41,7 +40,6 @@ import { Footer } from './Footer'
 import { Icon } from './Icon'
 import { LibraryRow } from './LibraryRow'
 import { SettingsDialog } from './SettingsDialog'
-import { SpectatorPage } from './SpectatorPage'
 import { LiveGrid } from './LiveGrid'
 import { LiveStreamPicker } from './LiveStreamPicker'
 import { StreamFormDialog } from './StreamFormDialog'
@@ -90,13 +88,9 @@ export function MainApp(): React.JSX.Element {
   const [aspectRatios, setAspectRatios] = useState<Record<string, number>>({})
   const [view, setView] = useState<View>(() => {
     const requested = new URLSearchParams(window.location.search).get('view')
-    return requested === 'live' || requested === 'spectator' || requested === 'broadcast'
-      ? requested
-      : 'library'
+    return requested === 'live' || requested === 'broadcast' ? requested : 'library'
   })
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const [spectatorIds, setSpectatorIds] = useState<string[]>([])
-  const [spectatorFloating, setSpectatorFloating] = useState(false)
   const [liveFloating, setLiveFloating] = useState(false)
   const [streamDialog, setStreamDialog] = useState<StreamDialogState | null>(null)
   const [pendingRemoval, setPendingRemoval] = useState<Stream | null>(null)
@@ -140,18 +134,6 @@ export function MainApp(): React.JSX.Element {
     [audioMap]
   )
 
-  const spectatorStreams = useMemo<GridWindowStream[]>(
-    () =>
-      streams
-        .filter((stream) => spectatorIds.includes(stream.id))
-        .map((stream) => ({
-          ...stream,
-          audio: getAudio(stream.id),
-          aspectRatio: aspectRatios[stream.id] ?? DEFAULT_ASPECT_RATIO
-        })),
-    [streams, spectatorIds, getAudio, aspectRatios]
-  )
-
   const liveStreams = useMemo<GridWindowStream[]>(
     () =>
       streams
@@ -167,24 +149,16 @@ export function MainApp(): React.JSX.Element {
   )
 
   useEffect(() => {
-    if (spectatorFloating)
-      void window.api.updateGridWindow('spectator', spectatorStreams).catch(console.error)
-  }, [spectatorFloating, spectatorStreams])
-
-  useEffect(() => {
-    if (liveFloating) void window.api.updateGridWindow('live', liveStreams).catch(console.error)
+    if (liveFloating) void window.api.updateGridWindow(liveStreams).catch(console.error)
   }, [liveFloating, liveStreams])
 
-  const openFloatingGrid = async (kind: GridWindowKind): Promise<void> => {
-    const floating = kind === 'live' ? liveFloating : spectatorFloating
-    const snapshot = kind === 'live' ? liveStreams : spectatorStreams
-    const setFloating = kind === 'live' ? setLiveFloating : setSpectatorFloating
-    if (floating || snapshot.length === 0) return
-    setFloating(true)
+  const openFloatingGrid = async (): Promise<void> => {
+    if (liveFloating || liveStreams.length === 0) return
+    setLiveFloating(true)
     try {
-      await window.api.openGridWindow(kind, snapshot)
+      await window.api.openGridWindow(liveStreams)
     } catch (error) {
-      setFloating(false)
+      setLiveFloating(false)
       console.error('[MultiView] Unable to open the floating grid:', error)
       setNotice(t('stream.detachFailed'))
     }
@@ -237,8 +211,7 @@ export function MainApp(): React.JSX.Element {
   useEffect(() => {
     // Measured from the DOM so the workspace padding and the window frame are
     // taken into account without duplicating CSS values here.
-    if (view === 'spectator' || (view === 'live' && liveFloating)) {
-      // Spectator tiles automatically shrink and never depend on manual Live sizes.
+    if (view === 'live' && liveFloating) {
       void window.api.setMainMinimumWidth(0)
       return
     }
@@ -298,7 +271,6 @@ export function MainApp(): React.JSX.Element {
     setRunningIds((current) => current.filter((item) => item !== id))
     setDetachedIds((current) => current.filter((item) => item !== id))
     setSelectedIds((current) => current.filter((item) => item !== id))
-    setSpectatorIds((current) => current.filter((item) => item !== id))
     setTileSizes((current) => {
       const next = { ...current }
       delete next[id]
@@ -357,11 +329,6 @@ export function MainApp(): React.JSX.Element {
         stream.id === id ? { ...stream, name: trimmed || stream.name, url: normalized } : stream
       )
     )
-
-    // A changed URL must pass availability detection before being selected again.
-    if (streams.find((stream) => stream.id === id)?.url !== normalized) {
-      setSpectatorIds((current) => current.filter((item) => item !== id))
-    }
 
     // An open miniature keeps the snapshot it was opened with: push the edit
     // so it follows the new name and restarts playback on the new URL.
@@ -602,61 +569,55 @@ export function MainApp(): React.JSX.Element {
     void window.api.resetWindowLayout()
   }
 
-  const handleGridAction = useEffectEvent(
-    ({ kind, action }: { kind: GridWindowKind; action: GridWindowAction }) => {
-      switch (action.type) {
-        case 'ratio':
-          setAspectRatios((current) =>
-            current[action.id] === action.ratio
-              ? current
-              : { ...current, [action.id]: action.ratio }
-          )
-          break
-        case 'solo':
-          soloStream(action.id)
-          break
-        case 'stop': {
-          const stream = streams.find((item) => item.id === action.id)
-          if (stream) {
-            invalidateProbeCache(stream.url)
-            setAvailability(stream.url, 'checking')
-          }
-          if (kind === 'live') stopStream(action.id)
-          else setSpectatorIds((current) => current.filter((id) => id !== action.id))
-          break
+  const handleGridAction = useEffectEvent((action: GridWindowAction) => {
+    switch (action.type) {
+      case 'ratio':
+        setAspectRatios((current) =>
+          current[action.id] === action.ratio ? current : { ...current, [action.id]: action.ratio }
+        )
+        break
+      case 'solo':
+        soloStream(action.id)
+        break
+      case 'stop': {
+        const stream = streams.find((item) => item.id === action.id)
+        if (stream) {
+          invalidateProbeCache(stream.url)
+          setAvailability(stream.url, 'checking')
         }
-        case 'detach': {
-          const stream = streams.find((item) => item.id === action.id)
-          if (stream) void detachStream(stream)
-          break
-        }
-        case 'resize':
-          setTileSizes((current) => ({ ...current, [action.id]: action.size }))
-          break
-        case 'reorder':
-          reorderStream(action.targetId, action.id)
-          break
-        case 'fit':
-          setTileSizes((current) => ({
-            ...current,
-            ...Object.fromEntries(liveIds.map((id) => [id, action.size]))
-          }))
-          break
-        case 'reset':
-          resetLayout()
-          break
-        case 'stopAll':
-          stopAllRunning()
-          break
+        stopStream(action.id)
+        break
       }
+      case 'detach': {
+        const stream = streams.find((item) => item.id === action.id)
+        if (stream) void detachStream(stream)
+        break
+      }
+      case 'resize':
+        setTileSizes((current) => ({ ...current, [action.id]: action.size }))
+        break
+      case 'reorder':
+        reorderStream(action.targetId, action.id)
+        break
+      case 'fit':
+        setTileSizes((current) => ({
+          ...current,
+          ...Object.fromEntries(liveIds.map((id) => [id, action.size]))
+        }))
+        break
+      case 'reset':
+        resetLayout()
+        break
+      case 'stopAll':
+        stopAllRunning()
+        break
     }
-  )
+  })
 
   useEffect(() => {
-    const offClosed = window.api.onGridWindowClosed(({ kind, returned }) => {
-      if (kind === 'live') setLiveFloating(false)
-      else setSpectatorFloating(false)
-      if (returned) setView(kind)
+    const offClosed = window.api.onGridWindowClosed((returned) => {
+      setLiveFloating(false)
+      if (returned) setView('live')
     })
     const offAction = window.api.onGridWindowAction((event) => handleGridAction(event))
     return () => {
@@ -813,13 +774,11 @@ export function MainApp(): React.JSX.Element {
                   type="button"
                   disabled={!liveFloating && !liveIds.length}
                   onClick={() =>
-                    liveFloating
-                      ? void window.api.closeGridWindow('live', true)
-                      : void openFloatingGrid('live')
+                    liveFloating ? void window.api.closeGridWindow(true) : void openFloatingGrid()
                   }
                 >
                   <Icon name={liveFloating ? 'back' : 'detach'} size={14} />
-                  {t(liveFloating ? 'stream.detached.return' : 'spectator.float')}
+                  {t(liveFloating ? 'stream.detached.return' : 'live.float')}
                 </button>
                 {liveIds.length > 0 && (
                   <>
@@ -860,11 +819,11 @@ export function MainApp(): React.JSX.Element {
             {liveFloating ? (
               <div className="empty-state">
                 <Icon name="detach" size={32} />
-                <h2>{t('spectator.floating')}</h2>
+                <h2>{t('live.floating')}</h2>
                 <button
                   type="button"
                   className="secondary-button"
-                  onClick={() => void window.api.closeGridWindow('live', true)}
+                  onClick={() => void window.api.closeGridWindow(true)}
                 >
                   {t('stream.detached.return')}
                 </button>
@@ -884,7 +843,7 @@ export function MainApp(): React.JSX.Element {
               <LiveGrid
                 gridRef={liveGridRef}
                 streams={liveStreams}
-                active={view !== 'spectator'}
+                active
                 soloId={unmutedIds.length === 1 ? unmutedIds[0] : null}
                 iceServers={iceServers}
                 onStop={stopStream}
@@ -901,24 +860,6 @@ export function MainApp(): React.JSX.Element {
             )}
           </section>
 
-          <SpectatorPage
-            visible={view === 'spectator'}
-            streams={streams}
-            selectedIds={spectatorIds}
-            setSelectedIds={setSpectatorIds}
-            aspectRatios={aspectRatios}
-            iceServers={iceServers}
-            getAudio={getAudio}
-            onAudioChange={updateAudio}
-            onSolo={soloStream}
-            onAspectRatio={(id, ratio) =>
-              setAspectRatios((current) => ({ ...current, [id]: ratio }))
-            }
-            onOpenLibrary={() => setView('library')}
-            floating={spectatorFloating}
-            onFloat={() => void openFloatingGrid('spectator')}
-            onReturn={() => void window.api.closeGridWindow('spectator', true)}
-          />
           <BroadcastPage
             visible={view === 'broadcast'}
             iceServers={iceServers}

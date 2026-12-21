@@ -3,7 +3,7 @@ import './styles/layout.css'
 import './styles/stream.css'
 import './styles/popup.css'
 import './styles/dialogs.css'
-import './styles/spectator.css'
+import './styles/live-grid.css'
 
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'

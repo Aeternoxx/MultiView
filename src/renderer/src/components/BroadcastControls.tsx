@@ -34,37 +34,49 @@ export function BroadcastControls({
         : state?.engine === 'gsr' && phase === 'unconfigured'
           ? 'broadcast.gsrUnconfigured'
           : phaseLabels[phase]
+  const action = t(active ? 'broadcast.stop' : 'broadcast.start')
+  const status = t(label)
+  const error = localError || state?.error
+  const disabled =
+    !state?.supported ||
+    busy ||
+    state.phase === 'stopping' ||
+    (!active && (!canStart || pathsChanged))
+  const toggle = (): void => void run({ type: active ? 'stop' : 'start' })
+
+  if (header) {
+    const tooltip = error ? `${status} — ${error}` : status
+    return (
+      <button
+        type="button"
+        className={`on-air${phase === 'live' ? ' is-live' : active ? ' is-pending' : ''}`}
+        disabled={disabled}
+        onClick={toggle}
+        title={tooltip}
+        aria-label={`${action} · ${status}`}
+        aria-pressed={active}
+      >
+        ON AIR
+      </button>
+    )
+  }
 
   return (
-    <div className={header ? 'broadcast-controls broadcast-controls-header' : 'broadcast-controls'}>
+    <div className="broadcast-controls">
       <button
         type="button"
         className={active ? 'secondary-button danger' : 'primary-button'}
-        disabled={
-          !state?.supported ||
-          busy ||
-          state.phase === 'stopping' ||
-          (!active && (!canStart || pathsChanged))
-        }
-        onClick={() => void run({ type: active ? 'stop' : 'start' })}
+        disabled={disabled}
+        onClick={toggle}
       >
         <Icon name={active ? 'stop' : 'play'} size={15} />
-        {t(active ? 'broadcast.stop' : 'broadcast.start')}
+        {action}
       </button>
-      <p className="broadcast-status" role="status" title={localError || state?.error || t(label)}>
-        {header ? (
-          <span
-            className={`on-air${phase === 'live' ? ' is-live' : active ? ' is-pending' : ''}`}
-            aria-hidden="true"
-          >
-            ON AIR
-          </span>
-        ) : (
-          <span
-            className={`availability-dot ${phase === 'live' ? 'online' : active || busy || !phase ? 'checking' : 'offline'}`}
-          />
-        )}
-        <span>{t(label)}</span>
+      <p className="broadcast-status" role="status" title={error || status}>
+        <span
+          className={`availability-dot ${phase === 'live' ? 'online' : active || busy || !phase ? 'checking' : 'offline'}`}
+        />
+        <span>{status}</span>
       </p>
     </div>
   )

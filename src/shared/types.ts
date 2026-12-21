@@ -20,7 +20,6 @@ export type StreamWindowPayload = {
   pinned?: boolean
 }
 
-export type GridWindowKind = 'spectator' | 'live'
 export type GridWindowTileSize = { width: number; height: number }
 
 export type GridWindowStream = Stream & {

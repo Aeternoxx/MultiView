@@ -4,7 +4,7 @@ import { useI18n } from '../i18n'
 import { getAvailability, subscribeAvailability } from '../lib/availability'
 import { invalidateProbeCache } from '../lib/probe'
 import { Icon } from './Icon'
-import { SpectatorChoice } from './SpectatorPage'
+import { StreamChoice } from './StreamChoice'
 
 type Props = {
   visible: boolean
@@ -48,18 +48,18 @@ export function LiveStreamPicker({
         aria-controls="live-stream-picker"
       >
         <Icon name="grid" size={14} />
-        {t('spectator.streams')}
+        {t('live.streams')}
         <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
       </button>
       {expanded && (
         <aside
           id="live-stream-picker"
-          className="spectator-picker live-picker"
-          aria-label={t('spectator.streams')}
+          className="stream-picker live-picker"
+          aria-label={t('live.streams')}
         >
-          <div className="spectator-picker-heading">
-            <h3>{t('spectator.streams')}</h3>
-            <div className="spectator-picker-actions">
+          <div className="stream-picker-heading">
+            <h3>{t('live.streams')}</h3>
+            <div className="stream-picker-actions">
               <button
                 type="button"
                 className="icon-button"
@@ -104,9 +104,9 @@ export function LiveStreamPicker({
               </button>
             </div>
           </div>
-          <div className="spectator-list">
+          <div className="stream-picker-list">
             {streams.map((stream) => (
-              <SpectatorChoice
+              <StreamChoice
                 key={stream.id}
                 stream={stream}
                 checked={selectedIds.includes(stream.id)}

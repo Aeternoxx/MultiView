@@ -9,7 +9,6 @@ import type {
   ImportedStreams,
   GridWindowStream,
   GridWindowAction,
-  GridWindowKind,
   GridWindowTileSize,
   Stream,
   StreamWindowPayload,
@@ -36,7 +35,7 @@ import {
   getMainWindow,
   getGridWindowStreams,
   isKnownSender,
-  getGridWindowKind,
+  isGridWindowSender,
   openGridWindow,
   openStreamWindow,
   returnStreamToApp,
@@ -155,10 +154,6 @@ function isHttpUrl(value: unknown): value is string {
   } catch {
     return false
   }
-}
-
-function isGridWindowKind(value: unknown): value is GridWindowKind {
-  return value === 'live' || value === 'spectator'
 }
 
 function gridTileSize(value: unknown): GridWindowTileSize | undefined {
@@ -333,62 +328,52 @@ function registerIpcHandlers(): void {
     openStreamWindow(payload)
   })
 
-  handle('open-grid-window', (event, kind: unknown, payload: unknown) => {
-    if (event.sender.id !== getMainWindow()?.webContents.id || !isGridWindowKind(kind)) return
+  handle('open-grid-window', (event, payload: unknown) => {
+    if (event.sender.id !== getMainWindow()?.webContents.id) return
     const streams = sanitizeGridStreams(payload)
     if (!streams?.length) throw new Error('invalid-grid-streams')
-    openGridWindow(kind, streams)
+    openGridWindow(streams)
   })
 
-  handle('update-grid-window', (event, kind: unknown, payload: unknown) => {
-    if (event.sender.id !== getMainWindow()?.webContents.id || !isGridWindowKind(kind)) return
+  handle('update-grid-window', (event, payload: unknown) => {
+    if (event.sender.id !== getMainWindow()?.webContents.id) return
     const streams = sanitizeGridStreams(payload)
-    if (streams) updateGridWindow(kind, streams)
+    if (streams) updateGridWindow(streams)
   })
 
   handle('get-grid-window-streams', (event) => {
-    const kind = getGridWindowKind(event.sender.id)
-    return kind ? getGridWindowStreams(kind) : []
+    return isGridWindowSender(event.sender.id) ? getGridWindowStreams() : []
   })
 
-  handle('close-grid-window', (event, kind: unknown, returnToApp: unknown) => {
-    if (!isGridWindowKind(kind)) return
-    if (
-      getGridWindowKind(event.sender.id) === kind ||
-      event.sender.id === getMainWindow()?.webContents.id
-    )
-      closeGridWindow(kind, returnToApp === true)
+  handle('close-grid-window', (event, returnToApp: unknown) => {
+    if (isGridWindowSender(event.sender.id) || event.sender.id === getMainWindow()?.webContents.id)
+      closeGridWindow(returnToApp === true)
   })
 
   handle('set-grid-window-pinned', (event, pinned: unknown) => {
-    const kind = getGridWindowKind(event.sender.id)
-    if (kind && typeof pinned === 'boolean') setGridWindowPinned(kind, pinned)
+    if (isGridWindowSender(event.sender.id) && typeof pinned === 'boolean')
+      setGridWindowPinned(pinned)
   })
 
   handle('toggle-grid-window-fullscreen', (event) => {
-    const kind = getGridWindowKind(event.sender.id)
-    if (kind) toggleGridWindowFullscreen(kind)
+    if (isGridWindowSender(event.sender.id)) toggleGridWindowFullscreen()
   })
 
   handle('grid-window-action', (event, action: unknown) => {
-    const kind = getGridWindowKind(event.sender.id)
-    if (!kind || !action || typeof action !== 'object') return
+    if (!isGridWindowSender(event.sender.id) || !action || typeof action !== 'object') return
     const { id, type, ratio, size, targetId } = action as Record<string, unknown>
     let update: GridWindowAction
     const dimensions = gridTileSize(size)
-    if (kind === 'live' && (type === 'reset' || type === 'stopAll')) update = { type }
-    else if (kind === 'live' && type === 'fit' && dimensions) update = { type, size: dimensions }
+    if (type === 'reset' || type === 'stopAll') update = { type }
+    else if (type === 'fit' && dimensions) update = { type, size: dimensions }
     else {
-      const streams = getGridWindowStreams(kind)
+      const streams = getGridWindowStreams()
       if (typeof id !== 'string' || !streams.some((stream) => stream.id === id)) return
-      if (type === 'stop' || type === 'solo' || (kind === 'live' && type === 'detach'))
-        update = { id, type }
+      if (type === 'stop' || type === 'solo' || type === 'detach') update = { id, type }
       else if (type === 'ratio' && typeof ratio === 'number' && Number.isFinite(ratio) && ratio > 0)
         update = { id, type, ratio }
-      else if (kind === 'live' && type === 'resize' && dimensions)
-        update = { id, type, size: dimensions }
+      else if (type === 'resize' && dimensions) update = { id, type, size: dimensions }
       else if (
-        kind === 'live' &&
         type === 'reorder' &&
         typeof targetId === 'string' &&
         streams.some((stream) => stream.id === targetId)
@@ -396,7 +381,7 @@ function registerIpcHandlers(): void {
         update = { id, type, targetId }
       else return
     }
-    sendToMain('grid-window-action', { kind, action: update })
+    sendToMain('grid-window-action', update)
   })
 
   handle('close-stream-window', (_event, id: unknown) => {

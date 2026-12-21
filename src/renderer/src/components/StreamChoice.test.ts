@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { Availability } from '../lib/availability'
 import { useStreamAvailability } from '../hooks/useStreamAvailability'
-import { SpectatorChoice } from './SpectatorPage'
+import { StreamChoice } from './StreamChoice'
 
 vi.mock('../hooks/useStreamAvailability', () => ({ useStreamAvailability: vi.fn() }))
 vi.mock('../i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
@@ -11,7 +11,7 @@ vi.mock('../i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 function renderChoice(availability: Availability, checked = false): string {
   vi.mocked(useStreamAvailability).mockReturnValue(availability)
   return renderToStaticMarkup(
-    createElement(SpectatorChoice, {
+    createElement(StreamChoice, {
       stream: { id: 'camera', name: 'Camera', url: 'https://example.com/camera/whep' },
       checked,
       probing: true,
@@ -22,12 +22,12 @@ function renderChoice(availability: Availability, checked = false): string {
   )
 }
 
-describe('spectator selection', () => {
+describe('stream selection', () => {
   it.each(['checking', 'offline'] as const)(
     'greys out and disables an unselected %s stream',
     (availability) => {
       const markup = renderChoice(availability)
-      expect(markup).toContain('spectator-choice unavailable')
+      expect(markup).toContain('stream-choice unavailable')
       expect(markup).toContain('disabled=""')
     }
   )

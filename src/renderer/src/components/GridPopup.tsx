@@ -1,26 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type {
-  AudioState,
-  GridWindowKind,
-  GridWindowStream,
-  GridWindowTileSize,
-  Stream
-} from '@shared/types'
+import type { AudioState, GridWindowStream, GridWindowTileSize, Stream } from '@shared/types'
 import { useI18n } from '../i18n'
 import { DEFAULT_ICE_CONFIG, parseIceConfig, toIceServers } from '../lib/ice'
-import { DEFAULT_AUDIO, readJson, STORAGE_KEYS } from '../lib/storage'
+import { readJson, STORAGE_KEYS } from '../lib/storage'
 import { Icon } from './Icon'
-import { SpectatorGrid } from './SpectatorGrid'
 import { LiveGrid } from './LiveGrid'
 import { fitLiveTiles } from '../lib/tiles'
 
-export function GridPopup({
-  params,
-  kind
-}: {
-  params: URLSearchParams
-  kind: GridWindowKind
-}): React.JSX.Element {
+export function GridPopup({ params }: { params: URLSearchParams }): React.JSX.Element {
   const { t } = useI18n()
   const [streams, setStreams] = useState<GridWindowStream[]>([])
   const [pinned, setPinned] = useState(params.get('gridPinned') !== '0')
@@ -31,10 +18,6 @@ export function GridPopup({
     readJson(STORAGE_KEYS.ice, parseIceConfig, DEFAULT_ICE_CONFIG)
   )
   const iceServers = useMemo(() => toIceServers(iceConfig), [iceConfig])
-  const aspectRatios = useMemo(
-    () => Object.fromEntries(streams.map((stream) => [stream.id, stream.aspectRatio])),
-    [streams]
-  )
 
   useEffect(() => {
     let active = true
@@ -132,46 +115,42 @@ export function GridPopup({
   const unmuted = streams.filter((stream) => !stream.audio.muted)
 
   return (
-    <main className="popup-app spectator-popup">
-      <header className="spectator-popup-toolbar">
-        <strong>{t(kind === 'live' ? 'tabs.live' : 'tabs.spectator')}</strong>
+    <main className="popup-app grid-popup">
+      <header className="grid-popup-toolbar">
+        <strong>{t('tabs.live')}</strong>
         {clickThrough ? (
-          <div className="spectator-popup-lock" title={t('stream.lockedHint')}>
+          <div className="grid-popup-lock" title={t('stream.lockedHint')}>
             <Icon name="lock" size={13} />
             {t('stream.locked')}
           </div>
         ) : (
           <div className="popup-window-actions">
-            {kind === 'live' && (
-              <>
-                <button
-                  disabled={!streams.length}
-                  onClick={fit}
-                  title={t('live.fitHint')}
-                  aria-label={t('live.fitHint')}
-                >
-                  <Icon name="grid" size={15} />
-                </button>
-                <button
-                  disabled={!streams.length}
-                  onClick={reset}
-                  title={t('live.resetHint')}
-                  aria-label={t('live.resetHint')}
-                >
-                  <Icon name="refresh" size={15} />
-                </button>
-                <button
-                  disabled={!streams.length}
-                  onClick={() => void window.api.gridWindowAction({ type: 'stopAll' })}
-                  title={t('live.stopAll')}
-                  aria-label={t('live.stopAll')}
-                >
-                  <Icon name="stop" size={15} />
-                </button>
-              </>
-            )}
             <button
-              onClick={() => void window.api.closeGridWindow(kind, true)}
+              disabled={!streams.length}
+              onClick={fit}
+              title={t('live.fitHint')}
+              aria-label={t('live.fitHint')}
+            >
+              <Icon name="grid" size={15} />
+            </button>
+            <button
+              disabled={!streams.length}
+              onClick={reset}
+              title={t('live.resetHint')}
+              aria-label={t('live.resetHint')}
+            >
+              <Icon name="refresh" size={15} />
+            </button>
+            <button
+              disabled={!streams.length}
+              onClick={() => void window.api.gridWindowAction({ type: 'stopAll' })}
+              title={t('live.stopAll')}
+              aria-label={t('live.stopAll')}
+            >
+              <Icon name="stop" size={15} />
+            </button>
+            <button
+              onClick={() => void window.api.closeGridWindow(true)}
               title={t('stream.detached.return')}
               aria-label={t('stream.detached.return')}
             >
@@ -198,7 +177,7 @@ export function GridPopup({
             </button>
             <button
               className="popup-close"
-              onClick={() => void window.api.closeGridWindow(kind, false)}
+              onClick={() => void window.api.closeGridWindow(false)}
               title={t('stream.closeWindow')}
               aria-label={t('stream.closeWindow')}
             >
@@ -207,54 +186,33 @@ export function GridPopup({
           </div>
         )}
       </header>
-      {kind === 'live' ? (
-        <div className="live-popup-workspace">
-          {streams.length ? (
-            <LiveGrid
-              gridRef={liveGridRef}
-              streams={streams}
-              active
-              soloId={unmuted.length === 1 ? unmuted[0].id : null}
-              iceServers={iceServers}
-              onStop={stop}
-              onDetach={(stream: Stream) =>
-                void window.api.gridWindowAction({ type: 'detach', id: stream.id })
-              }
-              onReturn={(id) => void window.api.returnToApp(id)}
-              onAudioChange={updateAudio}
-              onSolo={solo}
-              onAspectRatio={updateAspectRatio}
-              onResize={resizeTile}
-              onReorder={reorderTile}
-            />
-          ) : (
-            <div className="spectator-empty">
-              <Icon name="grid" size={32} />
-              <h3>{t('live.empty.title')}</h3>
-              <p>{t('live.chooseInApp')}</p>
-            </div>
-          )}
-        </div>
-      ) : (
-        <SpectatorGrid
-          visible
-          streams={streams}
-          aspectRatios={aspectRatios}
-          iceServers={iceServers}
-          getAudio={(id) => streams.find((stream) => stream.id === id)?.audio ?? DEFAULT_AUDIO}
-          onAudioChange={updateAudio}
-          onSolo={solo}
-          onAspectRatio={updateAspectRatio}
-          onStop={stop}
-          empty={
-            <div className="spectator-empty">
-              <Icon name="grid" size={32} />
-              <h3>{t('spectator.empty')}</h3>
-              <p>{t('spectator.chooseInApp')}</p>
-            </div>
-          }
-        />
-      )}
+      <div className="live-popup-workspace">
+        {streams.length ? (
+          <LiveGrid
+            gridRef={liveGridRef}
+            streams={streams}
+            active
+            soloId={unmuted.length === 1 ? unmuted[0].id : null}
+            iceServers={iceServers}
+            onStop={stop}
+            onDetach={(stream: Stream) =>
+              void window.api.gridWindowAction({ type: 'detach', id: stream.id })
+            }
+            onReturn={(id) => void window.api.returnToApp(id)}
+            onAudioChange={updateAudio}
+            onSolo={solo}
+            onAspectRatio={updateAspectRatio}
+            onResize={resizeTile}
+            onReorder={reorderTile}
+          />
+        ) : (
+          <div className="grid-empty">
+            <Icon name="grid" size={32} />
+            <h3>{t('live.empty.title')}</h3>
+            <p>{t('live.chooseInApp')}</p>
+          </div>
+        )}
+      </div>
     </main>
   )
 }

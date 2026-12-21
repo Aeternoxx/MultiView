@@ -22,7 +22,6 @@ type StreamCardProps = {
   audio: AudioState
   solo: boolean
   active?: boolean
-  layout?: 'live' | 'spectator'
   size?: TileSize
   aspectRatio?: number
   iceServers: RTCIceServer[]
@@ -71,7 +70,6 @@ export function StreamCard({
   audio,
   solo,
   active = true,
-  layout = 'live',
   size,
   aspectRatio,
   iceServers,
@@ -189,7 +187,7 @@ export function StreamCard({
 
   const dotState: Availability =
     status === 'live' ? 'online' : status === 'error' ? 'offline' : 'checking'
-  const fitted = layout === 'spectator' || size !== undefined
+  const fitted = size !== undefined
   const fullscreenLabel = t(isFullscreen ? 'stream.exitFullscreen' : 'stream.fullscreen')
 
   const toggleFullscreen = async (): Promise<void> => {

@@ -11,8 +11,8 @@ function App(): React.JSX.Element {
 
   return (
     <LanguageProvider>
-      {grid === 'spectator' || grid === 'live' ? (
-        <GridPopup params={params} kind={grid} />
+      {grid === 'live' ? (
+        <GridPopup params={params} />
       ) : isPopup ? (
         <PopupApp params={params} />
       ) : (
