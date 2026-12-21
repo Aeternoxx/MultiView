@@ -12,6 +12,7 @@ type NativeArgs = {
   window?: string
   profile?: string
   collection?: string
+  scene?: string
   enabled?: boolean
   mode?: CaptureMode
 }
@@ -31,11 +32,14 @@ const EMPTY_STATE: NativeState = {
   windows: [],
   selected: null,
   captureMode: null,
+  captureOverride: false,
   error: null,
   warning: null,
   obsVersion: null,
   profile: null,
   collection: null,
+  scene: null,
+  sceneName: null,
   profiles: [],
   collections: [],
   activeProfile: null,
@@ -296,7 +300,11 @@ export class BroadcastController {
     const resume = this.isActive() && this.state.phase !== 'stopping'
     const hadConfig = existsSync(this.configFile)
     // A rejected import leaves the existing worker and configuration in place.
-    await this.request('import', { profile: command.profile, collection: command.collection })
+    await this.request('import', {
+      profile: command.profile,
+      collection: command.collection,
+      scene: command.scene
+    })
     await this.closeWorker()
     this.update(EMPTY_STATE)
     try {
@@ -363,6 +371,10 @@ export class BroadcastController {
           case 'mode':
             if (!this.isActive()) this.broadcastPreview(null)
             await this.request('mode', { mode: command.mode })
+            break
+          case 'override':
+            if (!this.isActive()) this.broadcastPreview(null)
+            await this.request('override', { enabled: command.enabled })
             break
           case 'preview':
             this.previewEnabled = command.enabled

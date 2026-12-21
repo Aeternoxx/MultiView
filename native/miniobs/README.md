@@ -7,6 +7,6 @@ cargo build --manifest-path native/miniobs/Cargo.toml --release --locked
 cargo test --manifest-path native/miniobs/Cargo.toml --locked
 ```
 
-In MultiView, open Broadcast, configure the two OBS folders, select and import the OBS profile and scene collection, and choose a game window. Enable the optional local preview to check the capture before explicitly starting the broadcast. The WHEP preview can monitor the stream from the server. Persistent configuration and module state live in MultiView's user-data directory.
+In MultiView, open Broadcast, configure the two OBS folders, and select and import the OBS profile, scene collection and individual scene. The imported fullscreen or specific-window capture is used by default. Enable capture override to customize the mode or window. Enable the optional local preview to check the capture before explicitly starting the broadcast. The WHEP preview can monitor the stream from the server. Persistent configuration and module state live in MultiView's user-data directory.
 
 The OBS Studio project is distributed under GPLv2 or later. See [the OBS license](https://github.com/obsproject/obs-studio/blob/master/COPYING).

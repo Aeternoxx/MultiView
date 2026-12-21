@@ -4,7 +4,7 @@ mod obs;
 use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use miniobs::{
-    config::{lock_config, read_json, save_capture_setting, Config},
+    config::{lock_config, read_json, save_capture_setting, write_json, Config},
     import_obs,
 };
 use obs::{find_window, CaptureWindow, Engine};
@@ -30,6 +30,7 @@ struct Request {
     window: Option<String>,
     profile: Option<String>,
     collection: Option<String>,
+    scene: Option<String>,
     enabled: Option<bool>,
     mode: Option<String>,
 }
@@ -42,13 +43,16 @@ struct Snapshot {
     windows: Vec<CaptureWindow>,
     selected: Option<String>,
     capture_mode: Option<&'static str>,
+    capture_override: bool,
     error: Option<String>,
     warning: Option<String>,
     obs_version: Option<String>,
     profile: Option<String>,
     collection: Option<String>,
+    scene: Option<String>,
+    scene_name: Option<String>,
     profiles: Vec<import_obs::Choice>,
-    collections: Vec<import_obs::Choice>,
+    collections: Vec<import_obs::CollectionChoice>,
     active_profile: Option<String>,
     active_collection: Option<String>,
 }
@@ -82,11 +86,14 @@ impl Session {
                 windows: Vec::new(),
                 selected: None,
                 capture_mode: None,
+                capture_override: false,
                 error: None,
                 warning: None,
                 obs_version: None,
                 profile: None,
                 collection: None,
+                scene: None,
+                scene_name: None,
                 profiles: Vec::new(),
                 collections: Vec::new(),
                 active_profile: None,
@@ -103,13 +110,31 @@ impl Session {
     }
 
     fn load(&mut self) -> Result<()> {
+        let _lock = lock_config(&self.path)?;
         let mut raw = read_json(&self.path)?;
         if !raw.is_object() {
             bail!("Configuration MiniOBS invalide.");
         }
         raw["obs_path"] = json!(self.obs_install);
+        // Existing configurations saved the effective mode and window directly.
+        // Recover the imported settings when possible while preserving manual edits.
+        let migrated = raw.get("capture_override").is_none();
+        if migrated {
+            if let Ok(original) = self.recover_imported_capture(&raw) {
+                raw["capture_override"] = json!(
+                    raw["capture"]["capture_mode"] != original["capture_mode"]
+                        || raw["capture"]["window"] != original["window"]
+                );
+                raw["_import"]["capture"] = original;
+            } else {
+                raw["capture_override"] = json!(true);
+            }
+        }
         let config: Config = serde_json::from_value(raw.clone())?;
         config.validate()?;
+        if migrated {
+            write_json(&self.path, &raw)?;
+        }
         self.state.profile = raw["_import"]["profile"].as_str().map(str::to_owned);
         self.state.collection = raw["_import"]["collection"].as_str().map(|name| {
             if name.ends_with(".json") {
@@ -118,6 +143,8 @@ impl Session {
                 format!("{name}.json")
             }
         });
+        self.state.scene = raw["_import"]["scene"].as_str().map(str::to_owned);
+        self.state.scene_name = raw["_import"]["sceneName"].as_str().map(str::to_owned);
         self.state.warning = raw["_import"]["warnings"].as_array().and_then(|warnings| {
             let text = warnings
                 .iter()
@@ -128,10 +155,71 @@ impl Session {
         });
         self.state.configured = true;
         self.state.capture_mode = Some(config.capture_mode());
+        self.state.capture_override = raw["capture_override"] == true;
         self.state.phase = "ready";
         self.config = Some(config);
         self.raw = raw;
         Ok(())
+    }
+
+    fn recover_imported_capture(&self, raw: &Value) -> Result<Value> {
+        let collection = raw["_import"]["collection"]
+            .as_str()
+            .context("Réimportez la configuration OBS pour retrouver la capture d'origine.")?;
+        let imported = import_obs::capture_from_scene(
+            &self.obs_config,
+            collection,
+            raw["_import"]["scene"].as_str(),
+        )?;
+        // The former capture controls could only change these two settings.
+        let mut original = raw["capture"].clone();
+        if !original.is_object() {
+            bail!("Configuration de capture MiniOBS invalide.");
+        }
+        original["capture_mode"] = imported["capture_mode"].clone();
+        original["window"] = imported["window"].clone();
+        Ok(original)
+    }
+
+    fn set_capture_override(&mut self, enabled: bool) -> Result<()> {
+        if self.active() {
+            bail!("Arrêtez la diffusion avant de modifier la surcharge de capture.");
+        }
+        if self.config.is_none() {
+            bail!("Importez la configuration OBS.");
+        }
+        if self.state.capture_override == enabled {
+            return Ok(());
+        }
+        {
+            let _lock = lock_config(&self.path)?;
+            let mut raw = read_json(&self.path)?;
+            raw["obs_path"] = json!(self.obs_install);
+            if !enabled {
+                let original = if raw["_import"]["capture"].is_object() {
+                    raw["_import"]["capture"].clone()
+                } else {
+                    self.recover_imported_capture(&raw)?
+                };
+                raw["capture"] = original.clone();
+                raw["_import"]["capture"] = original;
+            }
+            raw["capture_override"] = json!(enabled);
+            let config: Config = serde_json::from_value(raw.clone())?;
+            config.validate()?;
+            write_json(&self.path, &raw)?;
+            self.state.capture_override = enabled;
+            self.state.capture_mode = Some(config.capture_mode());
+            self.state.selected = None;
+            self.config = Some(config);
+            self.raw = raw;
+        }
+        if self.preview_requested {
+            if let Some(engine) = self.engine.as_mut() {
+                engine.clear();
+            }
+        }
+        self.refresh()
     }
 
     fn redact(&self, message: &str) -> String {
@@ -216,6 +304,9 @@ impl Session {
         if self.active() {
             bail!("Arrêtez la diffusion avant de changer de capture.");
         }
+        if !self.state.capture_override {
+            bail!("Activez la surcharge de capture avant de modifier la fenêtre.");
+        }
         if self.state.capture_mode != Some("window") {
             bail!("Sélectionnez le mode fenêtre spécifique.");
         }
@@ -237,6 +328,9 @@ impl Session {
     fn set_mode(&mut self, mode: &str) -> Result<()> {
         if self.active() {
             bail!("Arrêtez la diffusion avant de changer de mode de capture.");
+        }
+        if !self.state.capture_override {
+            bail!("Activez la surcharge de capture avant de modifier le mode.");
         }
         if !matches!(mode, "window" | "any_fullscreen") {
             bail!("Mode de capture non pris en charge.");
@@ -281,7 +375,7 @@ impl Session {
             .config
             .as_mut()
             .context("Importez la configuration OBS.")?;
-        if config.capture_mode() == "window" {
+        if self.state.capture_override && config.capture_mode() == "window" {
             save_capture_setting(&self.path, &mut self.raw, "window", &selected)?;
             config.capture["window"] = json!(selected);
         }
@@ -408,7 +502,12 @@ impl Session {
 
     /// Validate and write before replacing the running worker. The existing
     /// engine is deliberately left alive so a failed import cannot stop it.
-    fn import(&mut self, profile: Option<&str>, collection: Option<&str>) -> Result<()> {
+    fn import(
+        &mut self,
+        profile: Option<&str>,
+        collection: Option<&str>,
+        scene: Option<&str>,
+    ) -> Result<()> {
         let _lock = lock_config(&self.path)?;
         let old = if self.path.is_file() {
             Some(fs::read(&self.path)?)
@@ -424,13 +523,26 @@ impl Session {
             bail!("Configuration MiniOBS invalide.");
         }
         seed["obs_path"] = json!(self.obs_install);
-        let imported = import_obs::import_selected(&self.obs_config, seed, profile, collection)?;
+        let preserve_override = self.config.is_some() && self.state.capture_override;
+        let overridden_capture = seed["capture"].clone();
+        let imported =
+            import_obs::import_selected(&self.obs_config, seed, profile, collection, scene)?;
         let mut value = imported.config;
+        let original_capture = value["capture"].clone();
+        if preserve_override {
+            value["capture"]["capture_mode"] = overridden_capture["capture_mode"].clone();
+            value["capture"]["window"] = overridden_capture["window"].clone();
+        }
+        value["capture_override"] = json!(preserve_override);
         value["_import"] = json!({
             "profile": imported.profile,
             "collection": imported.collection,
+            "scene": imported.scene,
+            "sceneName": imported.scene_name,
+            "capture": original_capture,
             "warnings": imported.warnings
         });
+        serde_json::from_value::<Config>(value.clone())?.validate()?;
         replace_config(&self.path, old.as_deref(), &value)
     }
 }
@@ -522,15 +634,18 @@ fn run() -> Result<()> {
                     "choices" => session.refresh_choices(),
                     "select" => session.select(request.window.as_deref().unwrap_or("")),
                     "mode" => session.set_mode(request.mode.as_deref().unwrap_or("")),
+                    "override" => session.set_capture_override(request.enabled.unwrap_or(false)),
                     "start" => session.start(),
                     "check" => session.check(),
                     "stop" => {
                         session.stop();
                         Ok(())
                     }
-                    "import" => {
-                        session.import(request.profile.as_deref(), request.collection.as_deref())
-                    }
+                    "import" => session.import(
+                        request.profile.as_deref(),
+                        request.collection.as_deref(),
+                        request.scene.as_deref(),
+                    ),
                     "preview" => session.preview(request.enabled.unwrap_or(false)),
                     "shutdown" => {
                         session.engine.take();

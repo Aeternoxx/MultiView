@@ -75,9 +75,11 @@ function isBroadcastCommand(value: unknown): value is BroadcastCommand {
     case 'import':
       return (
         (command.profile === undefined || typeof command.profile === 'string') &&
-        (command.collection === undefined || typeof command.collection === 'string')
+        (command.collection === undefined || typeof command.collection === 'string') &&
+        (command.scene === undefined || typeof command.scene === 'string')
       )
     case 'preview':
+    case 'override':
       return typeof command.enabled === 'boolean'
     case 'select':
       return typeof command.window === 'string'

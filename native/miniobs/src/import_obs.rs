@@ -78,6 +78,8 @@ pub struct Import {
     pub config: Value,
     pub profile: String,
     pub collection: String,
+    pub scene: String,
+    pub scene_name: String,
     pub warnings: Vec<String>,
 }
 
@@ -87,11 +89,66 @@ pub struct Choice {
     pub label: String,
 }
 
+#[derive(Clone, Debug, serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CollectionChoice {
+    pub id: String,
+    pub label: String,
+    pub scenes: Vec<Choice>,
+    pub active_scene: Option<String>,
+}
+
 pub struct Choices {
     pub profiles: Vec<Choice>,
-    pub collections: Vec<Choice>,
+    pub collections: Vec<CollectionChoice>,
     pub active_profile: String,
     pub active_collection: String,
+}
+
+fn scene_id(source: &Value) -> Option<&str> {
+    if source["id"] != "scene" {
+        return None;
+    }
+    source["uuid"]
+        .as_str()
+        .filter(|value| !value.is_empty())
+        .or_else(|| source["name"].as_str().filter(|value| !value.is_empty()))
+}
+
+fn scene_choices(collection: &Value) -> (Vec<Choice>, Option<String>) {
+    let mut scenes: Vec<Choice> = collection["sources"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|source| {
+            Some(Choice {
+                id: scene_id(source)?.to_owned(),
+                label: source["name"].as_str()?.to_owned(),
+            })
+        })
+        .collect();
+    if let Some(order) = collection["scene_order"].as_array() {
+        scenes.sort_by_key(|scene| {
+            order
+                .iter()
+                .position(|entry| entry["uuid"] == scene.id || entry["name"] == scene.label)
+                .unwrap_or(usize::MAX)
+        });
+    }
+    let active = [
+        ("current_program_scene_uuid", "current_program_scene"),
+        ("current_scene_uuid", "current_scene"),
+    ]
+    .into_iter()
+    .find_map(|(uuid, name)| {
+        scenes
+            .iter()
+            .find(|scene| collection[uuid] == scene.id)
+            .or_else(|| scenes.iter().find(|scene| collection[name] == scene.label))
+    })
+    .or_else(|| scenes.first())
+    .map(|scene| scene.id.clone());
+    (scenes, active)
 }
 
 fn active_value<'a>(user: &'a Ini, global: &'a Ini, key: &str) -> Result<&'a str> {
@@ -182,7 +239,13 @@ pub fn choices(root: &Path) -> Result<Choices> {
                         .as_str()
                         .unwrap_or(id.trim_end_matches(".json"))
                         .to_owned();
-                    collections.entry(id).or_insert(label);
+                    let (scenes, active_scene) = scene_choices(&scene);
+                    collections.entry(id.clone()).or_insert(CollectionChoice {
+                        id,
+                        label,
+                        scenes,
+                        active_scene,
+                    });
                 }
             }
         }
@@ -192,43 +255,23 @@ pub fn choices(root: &Path) -> Result<Choices> {
             .into_iter()
             .map(|(id, label)| Choice { id, label })
             .collect(),
-        collections: collections
-            .into_iter()
-            .map(|(id, label)| Choice { id, label })
-            .collect(),
+        collections: collections.into_values().collect(),
         active_profile,
         active_collection,
     })
 }
 
-fn capture_in_scene<'a>(collection: &'a Value) -> Result<(&'a Value, &'a Value)> {
+fn capture_in_scene<'a>(collection: &'a Value, scene: &'a Value) -> Result<(&'a Value, &'a Value)> {
     let sources: Vec<&Value> = ["sources", "groups"]
         .into_iter()
         .filter_map(|key| collection[key].as_array())
         .flatten()
         .collect();
-    let scene_name = collection["current_program_scene"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .or_else(|| collection["current_scene"].as_str());
-    let scene_uuid = collection["current_program_scene_uuid"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .or_else(|| collection["current_scene_uuid"].as_str());
-    let active = sources
-        .iter()
-        .copied()
-        .find(|source| {
-            source["id"] == "scene"
-                && (scene_uuid.is_some_and(|id| source["uuid"] == id)
-                    || scene_name.is_some_and(|name| source["name"] == name))
-        })
-        .context("Scène active OBS introuvable")?;
     let mut captures = Vec::new();
-    walk_scene(active, &sources, &mut Vec::new(), &mut captures);
+    walk_scene(scene, &sources, &mut Vec::new(), &mut captures);
     if captures.len() != 1 {
         bail!(
-            "La scène active doit contenir exactement une capture de jeu visible ({} trouvée(s)).",
+            "La scène sélectionnée doit contenir exactement une capture de jeu visible ({} trouvée(s)).",
             captures.len()
         );
     }
@@ -283,8 +326,7 @@ fn source_mix(source: &Value) -> Value {
     })
 }
 
-fn import_capture(config: &mut Value, collection: &Value) -> Result<()> {
-    let (source, item) = capture_in_scene(collection)?;
+fn capture_settings(source: &Value) -> Result<Value> {
     // OBS stores only settings differing from the game-capture module defaults.
     let mut capture = json!({
         "capture_mode": "any_fullscreen",
@@ -310,7 +352,12 @@ fn import_capture(config: &mut Value, collection: &Value) -> Result<()> {
     ) {
         bail!("La capture de jeu active doit utiliser le mode plein écran ou fenêtre spécifique.");
     }
-    config["capture"] = capture;
+    Ok(capture)
+}
+
+fn import_capture(config: &mut Value, collection: &Value, scene: &Value) -> Result<()> {
+    let (source, item) = capture_in_scene(collection, scene)?;
+    config["capture"] = capture_settings(source)?;
     config["audio"]["source_mix"]["capture"] = source_mix(source);
     let framing = match item["bounds_type"].as_i64() {
         Some(2) => Some("fit"),
@@ -621,8 +668,54 @@ fn import_reference(config: &mut Value, ini: &Ini, global: &Ini, user: &Ini) -> 
     Ok(())
 }
 
+fn selected_scene_source<'a>(
+    collection: &'a Value,
+    selected_scene: Option<&str>,
+) -> Result<(&'a Value, Choice)> {
+    let (scenes, active_scene) = scene_choices(collection);
+    let selected_id = selected_scene
+        .or(active_scene.as_deref())
+        .context("Aucune scène OBS disponible dans cette collection.")?;
+    let selected = scenes
+        .into_iter()
+        .find(|scene| scene.id == selected_id)
+        .context("Scène OBS sélectionnée introuvable dans cette collection.")?;
+    let source = collection["sources"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|source| scene_id(source) == Some(selected_id))
+        .context("Scène OBS sélectionnée introuvable.")?;
+    Ok((source, selected))
+}
+
+pub fn capture_from_scene(root: &Path, collection: &str, scene: Option<&str>) -> Result<Value> {
+    let global = Ini::read(&root.join("global.ini"))?;
+    let filename = if collection.ends_with(".json") {
+        collection.to_owned()
+    } else {
+        format!("{collection}.json")
+    };
+    if !choices(root)?
+        .collections
+        .iter()
+        .any(|choice| choice.id == filename)
+    {
+        bail!("Collection OBS indisponible.");
+    }
+    let data = read_json(&find_active_file(
+        root,
+        &global,
+        "SceneCollections",
+        Path::new(&filename),
+    )?)?;
+    let (scene, _) = selected_scene_source(&data, scene)?;
+    let (capture, _) = capture_in_scene(&data, scene)?;
+    capture_settings(capture)
+}
+
 pub fn import(root: &Path, config: Value) -> Result<Import> {
-    import_selected(root, config, None, None)
+    import_selected(root, config, None, None, None)
 }
 
 pub fn import_selected(
@@ -630,6 +723,7 @@ pub fn import_selected(
     mut config: Value,
     profile_id: Option<&str>,
     collection_id: Option<&str>,
+    selected_scene: Option<&str>,
 ) -> Result<Import> {
     let global = Ini::read(&root.join("global.ini"))?;
     let user_path = root.join("user.ini");
@@ -664,7 +758,8 @@ pub fn import_selected(
     };
     let scene_file = find_active_file(root, &global, "SceneCollections", Path::new(&scene_file))?;
     let ini = Ini::read(&profile_file)?;
-    let scene = read_json(&scene_file)?;
+    let collection_data = read_json(&scene_file)?;
+    let (scene, selected) = selected_scene_source(&collection_data, selected_scene)?;
     if !config.is_object() {
         return Err(anyhow!(
             "Le fichier de configuration MiniOBS doit être un objet JSON."
@@ -672,8 +767,8 @@ pub fn import_selected(
     }
     let mut warnings = Vec::new();
     import_video(&mut config, &ini, &global)?;
-    import_audio(&mut config, &ini, &global, &scene)?;
-    import_capture(&mut config, &scene)?;
+    import_audio(&mut config, &ini, &global, &collection_data)?;
+    import_capture(&mut config, &collection_data, scene)?;
     import_stream(
         &mut config,
         &ini,
@@ -689,6 +784,8 @@ pub fn import_selected(
         config,
         profile,
         collection,
+        scene: selected.id.clone(),
+        scene_name: selected.label.clone(),
         warnings,
     })
 }

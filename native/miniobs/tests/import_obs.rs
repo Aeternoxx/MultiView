@@ -158,11 +158,72 @@ fn lists_and_imports_non_active_profiles_and_collections() {
         json!({"obs_path":"C:/Custom/OBS","video":{"framing":"fill"}}),
         Some("Second"),
         Some("Other.json"),
+        None,
     )
     .unwrap();
     let config: Config = serde_json::from_value(imported.config).unwrap();
     assert_eq!(config.video.output_width, 960);
     assert_eq!(config.window(), "Other:Class:other.exe");
+}
+
+#[test]
+fn lists_scenes_in_obs_order_and_imports_the_selected_or_active_scene() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("basic/scenes/Game.json");
+    let mut collection = read_json(&path).unwrap();
+    collection["sources"][0]["uuid"] = json!("scene-game");
+    collection["sources"].as_array_mut().unwrap().extend([
+        json!({"id":"scene","name":"Second","uuid":"scene-second","settings":{"items":[{"name":"Other capture","visible":true}]}}),
+        json!({"id":"game_capture","name":"Other capture","settings":{"capture_mode":"window","window":"Second:Class:second.exe"}}),
+        json!({"id":"scene","name":"Unsupported","uuid":"scene-unsupported","settings":{"items":[]}}),
+        json!({"id":"group","name":"Group","uuid":"group-id","settings":{"items":[]}}),
+    ]);
+    collection["scene_order"] = json!([{"name":"Second"},{"name":"Game"},{"name":"Unsupported"}]);
+    collection["current_program_scene"] = json!("Second");
+    fs::write(&path, serde_json::to_vec(&collection).unwrap()).unwrap();
+
+    let choices = import_obs::choices(&fixture.0).unwrap();
+    let collection = &choices.collections[0];
+    let ids: Vec<_> = collection
+        .scenes
+        .iter()
+        .map(|scene| scene.id.as_str())
+        .collect();
+    assert_eq!(ids, ["scene-second", "scene-game", "scene-unsupported"]);
+    assert_eq!(collection.active_scene.as_deref(), Some("scene-second"));
+
+    let seed = json!({"obs_path":"C:/Custom/OBS","video":{"framing":"fill"}});
+    let active = import_obs::import(&fixture.0, seed.clone()).unwrap();
+    assert_eq!(active.scene, "scene-second");
+    assert_eq!(active.scene_name, "Second");
+    let active_config: Config = serde_json::from_value(active.config).unwrap();
+    assert_eq!(active_config.window(), "Second:Class:second.exe");
+
+    let selected = import_obs::import_selected(
+        &fixture.0,
+        seed.clone(),
+        Some("Test"),
+        Some("Game.json"),
+        Some("scene-game"),
+    )
+    .unwrap();
+    assert_eq!(selected.scene, "scene-game");
+    let selected_config: Config = serde_json::from_value(selected.config).unwrap();
+    assert_eq!(selected_config.window(), "Game:Class:game.exe");
+    let restored =
+        import_obs::capture_from_scene(&fixture.0, "Game.json", Some("scene-game")).unwrap();
+    assert_eq!(restored["capture_mode"], "window");
+    assert_eq!(restored["window"], "Game:Class:game.exe");
+    for invalid_id in ["scene-unsupported", "missing"] {
+        assert!(import_obs::import_selected(
+            &fixture.0,
+            seed.clone(),
+            None,
+            None,
+            Some(invalid_id)
+        )
+        .is_err());
+    }
 }
 
 #[test]

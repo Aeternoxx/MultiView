@@ -1,13 +1,16 @@
 import appLogo from '../../../../resources/icon.png'
 import { useI18n } from '../i18n'
+import type { BroadcastModel } from '../hooks/useBroadcast'
+import { BroadcastControls } from './BroadcastControls'
 import { Icon } from './Icon'
 
 type TopBarProps = {
   onAddStream: () => void
   onOpenSettings: () => void
+  broadcast: BroadcastModel
 }
 
-export function TopBar({ onAddStream, onOpenSettings }: TopBarProps): React.JSX.Element {
+export function TopBar({ onAddStream, onOpenSettings, broadcast }: TopBarProps): React.JSX.Element {
   const { t } = useI18n()
 
   return (
@@ -21,6 +24,7 @@ export function TopBar({ onAddStream, onOpenSettings }: TopBarProps): React.JSX.
       </div>
 
       <div className="topbar-actions">
+        <BroadcastControls broadcast={broadcast} header />
         <button className="primary-button" onClick={onAddStream}>
           + {t('header.addStream')}
         </button>
