@@ -150,3 +150,91 @@ jobs:
             gh release delete $release.tag_name --yes
             if ($LASTEXITCODE -ne 0) { throw "Unable to delete release $($release.tag_name)." }
           }
+
+  linux:
+    # Waits for the Windows job so the release already exists and both jobs
+    # only ever add assets to it.
+    needs: windows
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Validate release version and choose channel
+        id: channel
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          lock_version=$(node -p "require('./package-lock.json').version")
+          tag="$GITHUB_REF_NAME"
+          if [ "$tag" != "v$version" ] || [ "$lock_version" != "$version" ]; then
+            echo "Release tag, package.json and package-lock.json must have the same version." >&2
+            exit 1
+          fi
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.(0|[1-9][0-9]*)$ ]]; then
+            { echo "name=beta"; echo "prerelease=true"; echo "latest=false"; } >> "$GITHUB_OUTPUT"
+          elif [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            { echo "name=latest"; echo "prerelease=false"; echo "latest=true"; } >> "$GITHUB_OUTPUT"
+          else
+            echo "Only stable and numbered beta releases are supported." >&2
+            exit 1
+          fi
+
+      - name: Pick the release notes
+        id: notes
+        shell: bash
+        run: |
+          notes="docs/release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$notes" ]; then
+            cp "$notes" release-notes.md
+            echo "file=release-notes.md" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::no ${notes}: this release will only carry the commit list"
+          fi
+
+      # MiniOBS is Windows-only, so the Rust worker is not built here; the
+      # app simply reports broadcasting as unsupported on Linux.
+      - name: Build AppImage and deb
+        env:
+          UPDATE_CHANNEL: ${{ steps.channel.outputs.name }}
+        run: npm run build:linux -- --publish never "-c.publish.channel=$UPDATE_CHANNEL"
+
+      - name: Validate update artifacts
+        shell: bash
+        env:
+          UPDATE_CHANNEL: ${{ steps.channel.outputs.name }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          appimage="dist/multiview-$version.AppImage"
+          manifest="dist/$UPDATE_CHANNEL-linux.yml"
+          if [ ! -f "$appimage" ] || [ ! -f "$appimage.blockmap" ] || [ ! -f "$manifest" ]; then
+            echo "Release AppImage, blockmap or channel manifest is missing." >&2
+            exit 1
+          fi
+          other=latest; [ "$UPDATE_CHANNEL" = "beta" ] && other=beta
+          if [ -f "dist/$other-linux.yml" ]; then
+            echo "Unexpected manifest for the other update channel." >&2
+            exit 1
+          fi
+
+      # The release already exists (created by the Windows job); this adds the
+      # Linux assets to it.
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: MultiView ${{ github.ref_name }}
+          prerelease: ${{ steps.channel.outputs.prerelease }}
+          make_latest: ${{ steps.channel.outputs.latest }}
+          fail_on_unmatched_files: true
+          body_path: ${{ steps.notes.outputs.file != '' && 'release-notes.md' || '' }}
+          files: |
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.blockmap
+            dist/${{ steps.channel.outputs.name }}-linux.yml
