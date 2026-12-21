@@ -12,8 +12,9 @@
 - **Audio and statistics** — adjust, mute or solo each stream; watch bitrate, FPS, resolution, jitter and dropped frames.
 - **Automatic recovery** — dropped streams retry for up to 5 minutes (network drop, OBS restart), then go back to the stopped state.
 - **Library** — add, rename, remove and drag-reorder streams; select all, refresh availability, import and export.
-- **Broadcast your game** — import your OBS Studio configuration, select a capture window and publish via WHIP from the Broadcast tab.
+- **Broadcast your game** — import your OBS Studio configuration, select a capture window and publish via WHIP from the Broadcast tab. On Linux, broadcasting runs through GPU Screen Recorder instead (see below).
 - **Built-in updates** — new releases download in the background and install only when you say so.
+- **Linux support** — AppImage and `.deb` packages, GSR-based streaming, HEVC decoding over VA-API and a KWin-aware click-through overlay.
 
 ![MultiView — the Live grid: several friends' streams playing side by side](screenshots/multiview-live.png)
 
@@ -21,9 +22,29 @@
 
 ## 📥 Download
 
-**[Download the latest release](https://github.com/Aeternoxx/MultiView/releases/latest)** — `MultiView-<version>-setup.exe` installs for your user only, with no administrator rights. Later versions then arrive on their own: downloaded in the background, installed on one click on the update pill.
+**[Download the latest release](https://github.com/Aeternoxx/MultiView/releases/latest)** — `MultiView-<version>-setup.exe` installs for your user only, with no administrator rights. Later versions then arrive on their own: downloaded in the background, installed on one click on the update pill. On Linux the same release carries an **AppImage** and a **`.deb`** (amd64), built by the `linux` CI job.
 
 A [product page](https://aeternoxx.github.io/Multiview/) presents the same content in a browsable form; it reads the newest release from GitHub, so it stays current on its own.
+
+## 🐧 Linux version
+
+This branch adapts MultiView for Linux: the release carries an **AppImage** and a **`.deb`** (amd64), and the desktop-specific pieces are rewritten for Wayland/KWin.
+
+### Streaming via GSR (GPU Screen Recorder)
+
+On Linux the **Broadcast** tab no longer drives OBS: it drives [GPU Screen Recorder](https://github.com/germanovg/gpu-screen-recorder) in **portal mode** and publishes over **WHIP**.
+
+- **Capture** — `-w portal` goes through xdg-desktop-portal, the only Wayland capture path; the portal dialog is where the window or app is picked at each broadcast. Choosing a monitor in the Source list instead captures that monitor with no dialog at all.
+- **Session** — the portal session can be restored (`-restore-portal-session`, switch in *Advanced*) to silence the dialog; with a stale token the app drops it and asks once more.
+- **Publish** — WHIP endpoint plus optional publish key (`-auth`); a server rejection (401…) is shown verbatim in the card.
+- **Options** — codec (H264/HEVC/AV1/VP8/VP9, HDR and 10-bit variants), fps, resolution, bitrate and rate control (CBR/VBR/QP), frame mode, keyframe interval, tune, encoder and CPU fallback, color range, pixel format, audio input/codec/bitrate, cursor, low power, metadata and FFmpeg options. All are persisted, and the card previews the exact GSR command line; pending field edits are saved when you press Diffuser.
+
+### Other Linux adaptations
+
+- **HEVC** — Chromium disables VA-API on NVIDIA GPUs by default; the app re-enables it (`VaapiOnNvidiaGPUs`) so H265-only streams decode through `nvidia_drv_video.so`.
+- **Availability probe** — one WHEP video-only offer, online on 2xx with an active video m-line (same semantics as the Tauri build), so H265-only streams are no longer reported absent.
+- **Click-through** — a KWin scripting watcher reports the real minimized state of the main window, replacing the Windows focus hook.
+- **Updater** — enabled on Linux as on Windows.
 
 ## 🚀 Getting started
 
