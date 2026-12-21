@@ -89,6 +89,107 @@ describe('Linux broadcast engine', () => {
     })
   })
 
+  it('saves, switches, updates and deletes named profiles while keeping the capture source', async () => {
+    const first = { ...DEFAULT_GSR_OPTIONS, fps: 30, auth: 'test-key' }
+    const secondUrl = 'https://example.com/another/whip'
+    const second = { ...DEFAULT_GSR_OPTIONS, bitrate: 3000 }
+    expect(
+      await engine.command({ type: 'gsrProfileSave', name: ' First ', url, options: first })
+    ).toMatchObject({
+      configured: true,
+      activeGsrProfile: 'First',
+      gsrOptions: first,
+      gsrProfiles: [{ name: 'First', url, options: first }]
+    })
+    await engine.command({ type: 'refresh' })
+    await engine.command({ type: 'select', window: 'DP-1' })
+    await engine.command({
+      type: 'gsrProfileSave',
+      name: 'Second',
+      url: secondUrl,
+      options: second
+    })
+    expect(await engine.command({ type: 'gsrProfileLoad', name: 'First' })).toMatchObject({
+      whipUrl: url,
+      whepUrl: 'https://example.com/room/whep',
+      gsrOptions: first,
+      selected: 'DP-1',
+      activeGsrProfile: 'First'
+    })
+    const updated = { ...first, fps: 50 }
+    await engine.command({ type: 'gsrProfileSave', name: 'First', url, options: updated })
+    expect(new GsrEngine(vi.fn()).getState()).toMatchObject({
+      gsrProfiles: [
+        { name: 'First', options: updated },
+        { name: 'Second', options: second }
+      ],
+      activeGsrProfile: 'First',
+      selected: 'DP-1'
+    })
+    await engine.command({ type: 'gsrProfileDelete', name: 'First' })
+    expect(new GsrEngine(vi.fn()).getState()).toMatchObject({
+      gsrProfiles: [{ name: 'Second', url: secondUrl }],
+      activeGsrProfile: null,
+      whipUrl: url,
+      selected: 'DP-1',
+      gsrOptions: updated
+    })
+  })
+
+  it('imports legacy profiles once and does not restore deleted profiles', async () => {
+    await configure()
+    // The 1.6.0 file did not contain a profiles property.
+    writeFileSync(
+      join(root, 'gsr', 'config.json'),
+      JSON.stringify({ stream: { server: url }, source: 'DP-1' })
+    )
+    mkdirSync(join(root, 'miniobs'))
+    writeFileSync(
+      join(root, 'miniobs', 'config.json'),
+      JSON.stringify({
+        stream: { server: 'https://example.com/old/whip' },
+        profiles: {
+          Old: { url: 'https://example.com/old/whip', options: { fps: 25 } },
+          Broken: { url: 'invalid' }
+        }
+      })
+    )
+    engine = new GsrEngine(vi.fn())
+    expect(engine.getState()).toMatchObject({
+      whipUrl: url,
+      selected: 'DP-1',
+      gsrProfiles: [{ name: 'Old', options: { fps: 25 } }]
+    })
+    await engine.command({ type: 'gsrProfileDelete', name: 'Old' })
+    expect(new GsrEngine(vi.fn()).getState().gsrProfiles).toEqual([])
+  })
+
+  it('keeps named profiles on ordinary saves and rejects invalid or active profile changes', async () => {
+    await engine.command({
+      type: 'gsrProfileSave',
+      name: 'Profile',
+      url,
+      options: DEFAULT_GSR_OPTIONS
+    })
+    await engine.command({ type: 'gsrConfig', url, options: { ...DEFAULT_GSR_OPTIONS, fps: 20 } })
+    expect(engine.getState().gsrProfiles[0].options.fps).toBe(DEFAULT_GSR_OPTIONS.fps)
+    expect(
+      await engine.command({
+        type: 'gsrProfileSave',
+        name: 'Invalid',
+        url: 'invalid',
+        options: DEFAULT_GSR_OPTIONS
+      })
+    ).toMatchObject({ gsrProfiles: [{ name: 'Profile' }], whipUrl: url, error: 'Invalid WHIP URL' })
+    await engine.command({ type: 'gsrProfileLoad', name: 'Profile' })
+    mock.probe.mockResolvedValueOnce(true)
+    await engine.command({ type: 'start' })
+    expect(await engine.command({ type: 'gsrProfileDelete', name: 'Profile' })).toMatchObject({
+      phase: 'connecting',
+      gsrProfiles: [{ name: 'Profile' }]
+    })
+  })
+
   it('remains connecting until publication is confirmed and ignores late confirmation after stop', async () => {
     await configure()
     let confirm!: (value: boolean) => void

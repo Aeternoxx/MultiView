@@ -29,7 +29,7 @@ export type BroadcastModel = {
   scenes: ObsChoice[]
   scene: string
   autoImport: boolean
-  run: (command: BroadcastCommand) => Promise<void>
+  run: (command: BroadcastCommand) => Promise<boolean>
   changeSelection: (kind: 'profile' | 'collection' | 'scene', value: string) => void
   chooseFolder: (kind: keyof BroadcastPaths) => Promise<void>
   setDraft: (value: BroadcastPaths | null) => void
@@ -149,8 +149,8 @@ export function useBroadcast(): BroadcastModel {
       state?.collection === collection ? state.scene : null
     ].find((id) => scenes.some((item) => item.id === id)) ?? defaultScene(selectedCollection)
 
-  const run = async (command: BroadcastCommand): Promise<void> => {
-    if (busy) return
+  const run = async (command: BroadcastCommand): Promise<boolean> => {
+    if (busy) return false
     setPending(true)
     setLocalError('')
     try {
@@ -159,7 +159,7 @@ export function useBroadcast(): BroadcastModel {
         setState(saved)
         if (saved.error) {
           setLocalError(saved.error)
-          return
+          return false
         }
         setDraft(null)
         setProfileChoice(null)
@@ -172,21 +172,33 @@ export function useBroadcast(): BroadcastModel {
         setState(saved)
         if (saved.error) {
           setLocalError(saved.error)
-          return
+          return false
         }
         setGsrDraft(null)
       }
       const next = await window.api.broadcastCommand(command)
+      if (!next) {
+        setLocalError(t('broadcast.status.error'))
+        return false
+      }
       setState(next)
-      if (command.type === 'gsrConfig' && !next.error) setGsrDraft(null)
+      if (
+        !next.error &&
+        (command.type === 'gsrConfig' ||
+          command.type === 'gsrProfileSave' ||
+          (command.type === 'gsrProfileLoad' && command.name !== null))
+      )
+        setGsrDraft(null)
       if (command.type === 'paths') {
         setDraft(null)
         setProfileChoice(null)
         setCollectionChoice(null)
         setSceneChoice(null)
       }
+      return !next.error
     } catch {
       setLocalError(t('broadcast.status.error'))
+      return false
     } finally {
       setPending(false)
     }

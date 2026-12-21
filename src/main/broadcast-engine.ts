@@ -22,7 +22,9 @@ export const EMPTY_STATE = {
   activeCollection: null,
   whepUrl: '',
   whipUrl: '',
-  gsrOptions: DEFAULT_GSR_OPTIONS
+  gsrOptions: DEFAULT_GSR_OPTIONS,
+  gsrProfiles: [],
+  activeGsrProfile: null
 } satisfies Partial<BroadcastState>
 
 const ACTIVE_PHASES: BroadcastState['phase'][] = [

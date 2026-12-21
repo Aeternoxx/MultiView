@@ -8,6 +8,8 @@ export type WindowSettings = {
   main?: SavedBounds
   spectator?: SavedBounds
   spectatorPinned?: boolean
+  live?: SavedBounds
+  livePinned?: boolean
   streams?: Record<string, SavedBounds>
   pinned?: Record<string, boolean>
 }
@@ -55,6 +57,9 @@ function sanitizeSettings(value: unknown): WindowSettings {
   const spectator = sanitizeBounds(raw.spectator)
   if (spectator) settings.spectator = spectator
   if (typeof raw.spectatorPinned === 'boolean') settings.spectatorPinned = raw.spectatorPinned
+  const live = sanitizeBounds(raw.live)
+  if (live) settings.live = live
+  if (typeof raw.livePinned === 'boolean') settings.livePinned = raw.livePinned
 
   if (raw.streams && typeof raw.streams === 'object') {
     const streams: Record<string, SavedBounds> = {}
@@ -126,6 +131,8 @@ export function resetLayout(): void {
     delete settings.pinned
     delete settings.spectator
     delete settings.spectatorPinned
+    delete settings.live
+    delete settings.livePinned
   })
 }
 

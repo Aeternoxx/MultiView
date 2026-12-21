@@ -44,11 +44,23 @@ export function GsrBroadcastSettings({
   const { t } = useI18n()
   const { state, gsrDraft, setGsrDraft, active, busy, localError, run } = broadcast
   const [authVisible, setAuthVisible] = useState(false)
+  const [profileDialog, setProfileDialog] = useState(false)
+  const [profileName, setProfileName] = useState('')
   const [confCollapsed, setConfCollapsed] = useState<Record<string, boolean>>({})
   const toggleConf = (id: string): void => {
     setConfCollapsed((current) => ({ ...current, [id]: !current[id] }))
   }
   if (!state) return null
+  const profile = state.gsrProfiles.find((entry) => entry.name === state.activeGsrProfile)
+  const currentUrl = gsrDraft?.url ?? state.whipUrl
+  const currentOptions = gsrDraft?.options ?? state.gsrOptions
+  const profileChanged = Boolean(
+    profile &&
+    (profile.url !== currentUrl ||
+      JSON.stringify(profile.options) !== JSON.stringify(currentOptions))
+  )
+  const duplicateProfile = state.gsrProfiles.some((entry) => entry.name === profileName.trim())
+  const canSave = /^https?:\/\/[^\s]+$/i.test(currentUrl.trim())
   const patchGsr = (patch: Partial<GsrStreamOptions>, url?: string): void => {
     setGsrDraft({
       url: url ?? gsrDraft?.url ?? state.whipUrl,
@@ -63,16 +75,125 @@ export function GsrBroadcastSettings({
         <BroadcastControls broadcast={broadcast} />
         <button
           type="button"
-          className={gsrDraft === null ? 'secondary-button' : 'secondary-button save-ready'}
-          disabled={active || busy || gsrDraft === null}
+          className={
+            gsrDraft || profileChanged ? 'secondary-button save-ready' : 'secondary-button'
+          }
+          disabled={active || busy || !canSave || (!gsrDraft && !profileChanged)}
           onClick={() =>
-            gsrDraft &&
-            void run({ type: 'gsrConfig', url: gsrDraft.url, options: gsrDraft.options })
+            void run(
+              profile
+                ? {
+                    type: 'gsrProfileSave',
+                    name: profile.name,
+                    url: currentUrl,
+                    options: currentOptions
+                  }
+                : { type: 'gsrConfig', url: currentUrl, options: currentOptions }
+            )
           }
         >
           {t('broadcast.saveWhip')}
         </button>
       </div>
+      <div className="broadcast-profile-row">
+        <select
+          className="broadcast-profile-select"
+          value={state.activeGsrProfile ?? ''}
+          disabled={active || busy}
+          aria-label={t('broadcast.profilesPick')}
+          onChange={(event) =>
+            void run({ type: 'gsrProfileLoad', name: event.target.value || null })
+          }
+        >
+          <option value="">{t('broadcast.profileNone')}</option>
+          {state.gsrProfiles.map((entry) => (
+            <option key={entry.name} value={entry.name}>
+              {entry.name}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="secondary-button"
+          disabled={active || busy || !canSave}
+          onClick={() => {
+            setProfileName('')
+            setProfileDialog(true)
+          }}
+        >
+          {t('broadcast.profileSaveAs')}
+        </button>
+        <button
+          type="button"
+          className="secondary-button danger"
+          disabled={active || busy || !profile}
+          onClick={() => profile && void run({ type: 'gsrProfileDelete', name: profile.name })}
+        >
+          {t('broadcast.profileDelete')}
+        </button>
+      </div>
+      {profileDialog && (
+        <div className="modal-backdrop" onClick={() => setProfileDialog(false)}>
+          <form
+            className="modal-panel modal-panel-narrow"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="gsr-profile-title"
+            onClick={(event) => event.stopPropagation()}
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!profileName.trim() || duplicateProfile || !canSave || active || busy) return
+              void run({
+                type: 'gsrProfileSave',
+                name: profileName,
+                url: currentUrl,
+                options: currentOptions
+              }).then((saved) => {
+                if (saved) setProfileDialog(false)
+              })
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setProfileDialog(false)
+            }}
+          >
+            <header className="modal-header">
+              <h3 id="gsr-profile-title">{t('broadcast.profileSaveAs')}</h3>
+            </header>
+            <section className="modal-section">
+              <label className="modal-field">
+                <span>{t('broadcast.profileName')}</span>
+                <input
+                  value={profileName}
+                  autoFocus
+                  onChange={(event) => setProfileName(event.target.value)}
+                />
+              </label>
+              {duplicateProfile && <p className="form-error">{t('broadcast.profileExists')}</p>}
+              {(localError || state.error) && (
+                <p className="form-error" role="alert">
+                  {localError || state.error}
+                </p>
+              )}
+            </section>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => setProfileDialog(false)}
+              >
+                {t('form.cancel')}
+              </button>
+              <button
+                type="submit"
+                className="primary-button"
+                disabled={!profileName.trim() || duplicateProfile || !canSave || active || busy}
+              >
+                {t('broadcast.profileSave')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
       <p className="broadcast-cmd">
         {buildGsrPreview(
           gsrDraft?.url ?? state.whipUrl,

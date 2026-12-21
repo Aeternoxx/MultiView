@@ -7,8 +7,10 @@ import type {
   AudioState,
   BroadcastCommand,
   ImportedStreams,
-  SpectatorWindowStream,
-  SpectatorWindowAction,
+  GridWindowStream,
+  GridWindowAction,
+  GridWindowKind,
+  GridWindowTileSize,
   Stream,
   StreamWindowPayload,
   StreamWindowUpdate
@@ -27,25 +29,25 @@ import {
 } from './updater'
 import {
   closeAllStreamWindows,
-  closeSpectatorWindow,
+  closeGridWindow,
   closeStreamWindow,
   createMainWindow,
   forgetStreamLayout,
   getMainWindow,
-  getSpectatorWindowStreams,
+  getGridWindowStreams,
   isKnownSender,
-  isSpectatorSender,
-  openSpectatorWindow,
+  getGridWindowKind,
+  openGridWindow,
   openStreamWindow,
   returnStreamToApp,
   sendToMain,
   setMainMinimumWidth,
   setStreamAspectRatio,
   setStreamPinned,
-  setSpectatorWindowPinned,
-  toggleSpectatorFullscreen,
+  setGridWindowPinned,
+  toggleGridWindowFullscreen,
   toggleStreamFullscreen,
-  updateSpectatorWindow,
+  updateGridWindow,
   updateStreamWindow
 } from './windows'
 
@@ -122,6 +124,17 @@ function isBroadcastCommand(value: unknown): value is BroadcastCommand {
       return (
         typeof command.url === 'string' && !!command.options && typeof command.options === 'object'
       )
+    case 'gsrProfileSave':
+      return (
+        typeof command.name === 'string' &&
+        typeof command.url === 'string' &&
+        !!command.options &&
+        typeof command.options === 'object'
+      )
+    case 'gsrProfileLoad':
+      return typeof command.name === 'string' || command.name === null
+    case 'gsrProfileDelete':
+      return typeof command.name === 'string'
     default:
       return false
   }
@@ -144,9 +157,28 @@ function isHttpUrl(value: unknown): value is string {
   }
 }
 
-function sanitizeSpectatorStreams(value: unknown): SpectatorWindowStream[] | null {
+function isGridWindowKind(value: unknown): value is GridWindowKind {
+  return value === 'live' || value === 'spectator'
+}
+
+function gridTileSize(value: unknown): GridWindowTileSize | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const { width, height } = value as Record<string, unknown>
+  if (
+    typeof width !== 'number' ||
+    typeof height !== 'number' ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  )
+    return undefined
+  return { width, height }
+}
+
+function sanitizeGridStreams(value: unknown): GridWindowStream[] | null {
   if (!Array.isArray(value)) return null
-  const streams: SpectatorWindowStream[] = []
+  const streams: GridWindowStream[] = []
   const ids = new Set<string>()
   for (const item of value) {
     if (!item || typeof item !== 'object') return null
@@ -166,6 +198,8 @@ function sanitizeSpectatorStreams(value: unknown): SpectatorWindowStream[] | nul
             : 70,
         muted: audio?.muted !== false
       },
+      size: gridTileSize(stream.size),
+      detached: stream.detached === true,
       aspectRatio:
         typeof stream.aspectRatio === 'number' &&
         Number.isFinite(stream.aspectRatio) &&
@@ -299,49 +333,70 @@ function registerIpcHandlers(): void {
     openStreamWindow(payload)
   })
 
-  handle('open-spectator-window', (event, payload: unknown) => {
-    if (event.sender.id !== getMainWindow()?.webContents.id) return
-    const streams = sanitizeSpectatorStreams(payload)
-    if (!streams?.length) throw new Error('invalid-spectator-streams')
-    openSpectatorWindow(streams)
+  handle('open-grid-window', (event, kind: unknown, payload: unknown) => {
+    if (event.sender.id !== getMainWindow()?.webContents.id || !isGridWindowKind(kind)) return
+    const streams = sanitizeGridStreams(payload)
+    if (!streams?.length) throw new Error('invalid-grid-streams')
+    openGridWindow(kind, streams)
   })
 
-  handle('update-spectator-window', (event, payload: unknown) => {
-    if (event.sender.id !== getMainWindow()?.webContents.id) return
-    const streams = sanitizeSpectatorStreams(payload)
-    if (streams) updateSpectatorWindow(streams)
+  handle('update-grid-window', (event, kind: unknown, payload: unknown) => {
+    if (event.sender.id !== getMainWindow()?.webContents.id || !isGridWindowKind(kind)) return
+    const streams = sanitizeGridStreams(payload)
+    if (streams) updateGridWindow(kind, streams)
   })
 
-  handle('get-spectator-window-streams', (event) =>
-    isSpectatorSender(event.sender.id) ? getSpectatorWindowStreams() : []
-  )
-
-  handle('close-spectator-window', (event, returnToApp: unknown) => {
-    if (isSpectatorSender(event.sender.id) || event.sender.id === getMainWindow()?.webContents.id)
-      closeSpectatorWindow(returnToApp === true)
+  handle('get-grid-window-streams', (event) => {
+    const kind = getGridWindowKind(event.sender.id)
+    return kind ? getGridWindowStreams(kind) : []
   })
 
-  handle('set-spectator-window-pinned', (event, pinned: unknown) => {
-    if (isSpectatorSender(event.sender.id) && typeof pinned === 'boolean')
-      setSpectatorWindowPinned(pinned)
+  handle('close-grid-window', (event, kind: unknown, returnToApp: unknown) => {
+    if (!isGridWindowKind(kind)) return
+    if (
+      getGridWindowKind(event.sender.id) === kind ||
+      event.sender.id === getMainWindow()?.webContents.id
+    )
+      closeGridWindow(kind, returnToApp === true)
   })
 
-  handle('toggle-spectator-window-fullscreen', (event) => {
-    if (isSpectatorSender(event.sender.id)) toggleSpectatorFullscreen()
+  handle('set-grid-window-pinned', (event, pinned: unknown) => {
+    const kind = getGridWindowKind(event.sender.id)
+    if (kind && typeof pinned === 'boolean') setGridWindowPinned(kind, pinned)
   })
 
-  handle('spectator-window-action', (event, action: unknown) => {
-    if (!isSpectatorSender(event.sender.id) || !action || typeof action !== 'object') return
-    const candidate = action as Record<string, unknown>
-    const { id, type, ratio } = candidate
-    if (typeof id !== 'string' || !getSpectatorWindowStreams().some((stream) => stream.id === id))
-      return
-    let update: SpectatorWindowAction
-    if (type === 'stop' || type === 'solo') update = { id, type }
-    else if (type === 'ratio' && typeof ratio === 'number' && Number.isFinite(ratio) && ratio > 0)
-      update = { id, type, ratio }
-    else return
-    sendToMain('spectator-window-action', update)
+  handle('toggle-grid-window-fullscreen', (event) => {
+    const kind = getGridWindowKind(event.sender.id)
+    if (kind) toggleGridWindowFullscreen(kind)
+  })
+
+  handle('grid-window-action', (event, action: unknown) => {
+    const kind = getGridWindowKind(event.sender.id)
+    if (!kind || !action || typeof action !== 'object') return
+    const { id, type, ratio, size, targetId } = action as Record<string, unknown>
+    let update: GridWindowAction
+    const dimensions = gridTileSize(size)
+    if (kind === 'live' && (type === 'reset' || type === 'stopAll')) update = { type }
+    else if (kind === 'live' && type === 'fit' && dimensions) update = { type, size: dimensions }
+    else {
+      const streams = getGridWindowStreams(kind)
+      if (typeof id !== 'string' || !streams.some((stream) => stream.id === id)) return
+      if (type === 'stop' || type === 'solo' || (kind === 'live' && type === 'detach'))
+        update = { id, type }
+      else if (type === 'ratio' && typeof ratio === 'number' && Number.isFinite(ratio) && ratio > 0)
+        update = { id, type, ratio }
+      else if (kind === 'live' && type === 'resize' && dimensions)
+        update = { id, type, size: dimensions }
+      else if (
+        kind === 'live' &&
+        type === 'reorder' &&
+        typeof targetId === 'string' &&
+        streams.some((stream) => stream.id === targetId)
+      )
+        update = { id, type, targetId }
+      else return
+    }
+    sendToMain('grid-window-action', { kind, action: update })
   })
 
   handle('close-stream-window', (_event, id: unknown) => {

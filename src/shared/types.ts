@@ -20,13 +20,23 @@ export type StreamWindowPayload = {
   pinned?: boolean
 }
 
-export type SpectatorWindowStream = Stream & {
+export type GridWindowKind = 'spectator' | 'live'
+export type GridWindowTileSize = { width: number; height: number }
+
+export type GridWindowStream = Stream & {
   audio: AudioState
   aspectRatio: number
+  size?: GridWindowTileSize
+  detached?: boolean
 }
 
-export type SpectatorWindowAction =
-  { type: 'stop' | 'solo'; id: StreamId } | { type: 'ratio'; id: StreamId; ratio: number }
+export type GridWindowAction =
+  | { type: 'stop' | 'solo' | 'detach'; id: StreamId }
+  | { type: 'ratio'; id: StreamId; ratio: number }
+  | { type: 'resize'; id: StreamId; size: GridWindowTileSize }
+  | { type: 'reorder'; id: StreamId; targetId: StreamId }
+  | { type: 'fit'; size: GridWindowTileSize }
+  | { type: 'reset' | 'stopAll' }
 
 /** A library edit pushed to an open miniature: name and/or url, always sanitized. */
 export type StreamWindowUpdate = {
@@ -115,6 +125,12 @@ export type GsrStreamOptions = {
   ffmpegAudioOpts: string
 }
 
+export type GsrProfile = {
+  name: string
+  url: string
+  options: GsrStreamOptions
+}
+
 export type BroadcastPhase =
   | 'unconfigured'
   | 'ready'
@@ -153,6 +169,8 @@ export type BroadcastState = {
   /** WHIP endpoint the GSR stream publishes to (Linux engine only). */
   whipUrl: string
   gsrOptions: GsrStreamOptions
+  gsrProfiles: GsrProfile[]
+  activeGsrProfile: string | null
 }
 
 export type BroadcastCommand =
@@ -164,5 +182,8 @@ export type BroadcastCommand =
   | { type: 'override'; enabled: boolean }
   | { type: 'paths'; paths: BroadcastPaths }
   | { type: 'gsrConfig'; url: string; options: GsrStreamOptions }
+  | { type: 'gsrProfileSave'; name: string; url: string; options: GsrStreamOptions }
+  | { type: 'gsrProfileLoad'; name: string | null }
+  | { type: 'gsrProfileDelete'; name: string }
 
 export const STREAM_NAME_MAX_LENGTH = 80

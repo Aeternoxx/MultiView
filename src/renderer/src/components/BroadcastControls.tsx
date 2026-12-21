@@ -51,11 +51,20 @@ export function BroadcastControls({
         <Icon name={active ? 'stop' : 'play'} size={15} />
         {t(active ? 'broadcast.stop' : 'broadcast.start')}
       </button>
-      <p className="broadcast-status" role="status" title={localError || state?.error || undefined}>
-        <span
-          className={`availability-dot ${phase === 'live' ? 'online' : active || busy || !phase ? 'checking' : 'offline'}`}
-        />
-        {t(label)}
+      <p className="broadcast-status" role="status" title={localError || state?.error || t(label)}>
+        {header ? (
+          <span
+            className={`on-air${phase === 'live' ? ' is-live' : active ? ' is-pending' : ''}`}
+            aria-hidden="true"
+          >
+            ON AIR
+          </span>
+        ) : (
+          <span
+            className={`availability-dot ${phase === 'live' ? 'online' : active || busy || !phase ? 'checking' : 'offline'}`}
+          />
+        )}
+        <span>{t(label)}</span>
       </p>
     </div>
   )

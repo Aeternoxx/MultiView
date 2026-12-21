@@ -15,7 +15,16 @@ import { BroadcastEngine, EMPTY_STATE, whepFromWhip } from './broadcast-engine'
 
 type NativeState = Omit<
   BroadcastState,
-  'supported' | 'paths' | 'busy' | 'whepUrl' | 'engine' | 'whipUrl' | 'gsrOptions' | 'audioDevices'
+  | 'supported'
+  | 'paths'
+  | 'busy'
+  | 'whepUrl'
+  | 'engine'
+  | 'whipUrl'
+  | 'gsrOptions'
+  | 'gsrProfiles'
+  | 'activeGsrProfile'
+  | 'audioDevices'
 >
 type NativeReply = { state: NativeState; error: string | null }
 type NativeArgs = {
@@ -347,6 +356,9 @@ export class MiniObsEngine extends BroadcastEngine {
         await this.request(command.type)
         break
       case 'gsrConfig':
+      case 'gsrProfileSave':
+      case 'gsrProfileLoad':
+      case 'gsrProfileDelete':
         throw new Error('GPU Screen Recorder requires Linux')
     }
   }

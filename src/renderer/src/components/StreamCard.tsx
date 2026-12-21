@@ -118,12 +118,12 @@ export function StreamCard({
   const fsHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
-    if (!active || layout !== 'spectator') return
+    if (!active) return
     setAvailability(
       stream.url,
       status === 'live' && hasVideo ? 'online' : status === 'error' ? 'offline' : 'checking'
     )
-  }, [active, layout, status, hasVideo, stream.url])
+  }, [active, status, hasVideo, stream.url])
 
   useEffect(() => {
     const video = videoRef.current

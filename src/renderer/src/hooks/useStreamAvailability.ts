@@ -48,6 +48,7 @@ export function useStreamAvailability({
     setAvailability(url, 'checking')
 
     let cancelled = false
+    const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
 
     const schedule = (delay: number): void => {
@@ -67,7 +68,7 @@ export function useStreamAvailability({
       }
 
       setAvailability(url, 'checking')
-      const online = await probeStreamCached(url, iceRef.current)
+      const online = await probeStreamCached(url, iceRef.current, undefined, controller.signal)
       if (cancelled || online === null) return
 
       setAvailability(url, online ? 'online' : 'offline')
@@ -85,6 +86,7 @@ export function useStreamAvailability({
 
     return () => {
       cancelled = true
+      controller.abort()
       if (timer) clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisibilityChange)
     }

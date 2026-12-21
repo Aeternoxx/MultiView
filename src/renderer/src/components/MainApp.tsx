@@ -1,13 +1,20 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
-  type PointerEvent as ReactPointerEvent
+  useSyncExternalStore
 } from 'react'
-import type { AppState, AudioState, SpectatorWindowStream, Stream } from '@shared/types'
+import type {
+  AppState,
+  AudioState,
+  GridWindowAction,
+  GridWindowKind,
+  GridWindowStream,
+  Stream
+} from '@shared/types'
 import { useI18n, type TranslationKey } from '../i18n'
 import { usePersistentState } from '../hooks/usePersistentState'
 import { useBroadcast } from '../hooks/useBroadcast'
@@ -26,22 +33,21 @@ import {
   type TileSize
 } from '../lib/storage'
 import { isDuplicateStreamUrl, normalizeStreamUrl } from '../lib/url'
-import { DEFAULT_TILE_WIDTH, MIN_TILE_HEIGHT, MIN_TILE_WIDTH } from '../lib/tiles'
+import { DEFAULT_TILE_WIDTH, fitLiveTiles } from '../lib/tiles'
 import { BroadcastPage } from './BroadcastPage'
 import { ConfirmDialog } from './ConfirmDialog'
-import { DetachedCard } from './DetachedCard'
 import { EmptyState } from './EmptyState'
 import { Footer } from './Footer'
 import { Icon } from './Icon'
 import { LibraryRow } from './LibraryRow'
 import { SettingsDialog } from './SettingsDialog'
 import { SpectatorPage } from './SpectatorPage'
-import { StreamCard } from './StreamCard'
+import { LiveGrid } from './LiveGrid'
+import { LiveStreamPicker } from './LiveStreamPicker'
 import { StreamFormDialog } from './StreamFormDialog'
-import { TopBar } from './TopBar'
+import { TopBar, type MainView as View } from './TopBar'
 
 type StreamDialogState = { mode: 'add' } | { mode: 'edit'; stream: Stream }
-type View = 'library' | 'live' | 'spectator' | 'broadcast'
 
 const DEFAULT_ASPECT_RATIO = 16 / 9
 
@@ -91,6 +97,7 @@ export function MainApp(): React.JSX.Element {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [spectatorIds, setSpectatorIds] = useState<string[]>([])
   const [spectatorFloating, setSpectatorFloating] = useState(false)
+  const [liveFloating, setLiveFloating] = useState(false)
   const [streamDialog, setStreamDialog] = useState<StreamDialogState | null>(null)
   const [pendingRemoval, setPendingRemoval] = useState<Stream | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -133,7 +140,7 @@ export function MainApp(): React.JSX.Element {
     [audioMap]
   )
 
-  const spectatorStreams = useMemo<SpectatorWindowStream[]>(
+  const spectatorStreams = useMemo<GridWindowStream[]>(
     () =>
       streams
         .filter((stream) => spectatorIds.includes(stream.id))
@@ -145,22 +152,40 @@ export function MainApp(): React.JSX.Element {
     [streams, spectatorIds, getAudio, aspectRatios]
   )
 
+  const liveStreams = useMemo<GridWindowStream[]>(
+    () =>
+      streams
+        .filter((stream) => liveIds.includes(stream.id))
+        .map((stream) => ({
+          ...stream,
+          audio: getAudio(stream.id),
+          aspectRatio: aspectRatios[stream.id] ?? DEFAULT_ASPECT_RATIO,
+          detached: detachedIds.includes(stream.id),
+          size: tileSizes[stream.id]
+        })),
+    [streams, liveIds, detachedIds, getAudio, aspectRatios, tileSizes]
+  )
+
   useEffect(() => {
-    if (spectatorFloating) {
-      void window.api.updateSpectatorWindow(spectatorStreams).catch((error) => {
-        console.error('[MultiView] Unable to update the floating spectator grid:', error)
-      })
-    }
+    if (spectatorFloating)
+      void window.api.updateGridWindow('spectator', spectatorStreams).catch(console.error)
   }, [spectatorFloating, spectatorStreams])
 
-  const openSpectatorWindow = async (): Promise<void> => {
-    if (spectatorFloating || spectatorStreams.length === 0) return
-    setSpectatorFloating(true)
+  useEffect(() => {
+    if (liveFloating) void window.api.updateGridWindow('live', liveStreams).catch(console.error)
+  }, [liveFloating, liveStreams])
+
+  const openFloatingGrid = async (kind: GridWindowKind): Promise<void> => {
+    const floating = kind === 'live' ? liveFloating : spectatorFloating
+    const snapshot = kind === 'live' ? liveStreams : spectatorStreams
+    const setFloating = kind === 'live' ? setLiveFloating : setSpectatorFloating
+    if (floating || snapshot.length === 0) return
+    setFloating(true)
     try {
-      await window.api.openSpectatorWindow(spectatorStreams)
+      await window.api.openGridWindow(kind, snapshot)
     } catch (error) {
-      setSpectatorFloating(false)
-      console.error('[MultiView] Unable to open the floating spectator grid:', error)
+      setFloating(false)
+      console.error('[MultiView] Unable to open the floating grid:', error)
       setNotice(t('stream.detachFailed'))
     }
   }
@@ -212,7 +237,7 @@ export function MainApp(): React.JSX.Element {
   useEffect(() => {
     // Measured from the DOM so the workspace padding and the window frame are
     // taken into account without duplicating CSS values here.
-    if (view === 'spectator') {
+    if (view === 'spectator' || (view === 'live' && liveFloating)) {
       // Spectator tiles automatically shrink and never depend on manual Live sizes.
       void window.api.setMainMinimumWidth(0)
       return
@@ -226,7 +251,7 @@ export function MainApp(): React.JSX.Element {
     const frameChrome = Math.max(0, window.outerWidth - window.innerWidth)
 
     void window.api.setMainMinimumWidth(Math.ceil(widestTile + workspaceChrome + frameChrome))
-  }, [widestTile, view])
+  }, [widestTile, view, liveFloating])
 
   useEffect(() => {
     let cancelled = false
@@ -265,38 +290,6 @@ export function MainApp(): React.JSX.Element {
       offAudio()
     }
   }, [setAudioMap])
-
-  useEffect(() => {
-    const offClosed = window.api.onSpectatorWindowClosed((returned) => {
-      setSpectatorFloating(false)
-      if (returned) setView('spectator')
-    })
-    const offAction = window.api.onSpectatorWindowAction((action) => {
-      if (action.type === 'ratio') {
-        setAspectRatios((current) =>
-          current[action.id] === action.ratio
-            ? current
-            : {
-                ...current,
-                [action.id]: action.ratio
-              }
-        )
-      } else if (action.type === 'solo') {
-        soloStream(action.id)
-      } else {
-        const stream = streams.find((item) => item.id === action.id)
-        if (stream) {
-          invalidateProbeCache(stream.url)
-          setAvailability(stream.url, 'checking')
-        }
-        setSpectatorIds((current) => current.filter((id) => id !== action.id))
-      }
-    })
-    return () => {
-      offClosed()
-      offAction()
-    }
-  }, [soloStream, streams])
 
   const deleteStream = (id: string): void => {
     if (detachedIds.includes(id)) void window.api.closeStreamWindow(id)
@@ -407,10 +400,10 @@ export function MainApp(): React.JSX.Element {
 
       setRunningIds((current) => [...current, ...toStart])
       setSelectedIds((current) => current.filter((item) => !toStart.includes(item)))
-      pendingFitRef.current = true
+      pendingFitRef.current = !liveFloating
       setView('live')
     },
-    [runningIds, detachedIds, streams]
+    [runningIds, detachedIds, streams, liveFloating]
   )
 
   const stopStream = useCallback((id: string): void => {
@@ -435,73 +428,28 @@ export function MainApp(): React.JSX.Element {
     setRunningIds([])
   }
 
-  /**
-   * Resizes the playing tiles so the grid fills the window: the column count
-   * is the one maximizing each tile's usable area for the stream count and
-   * the average video ratio. The resulting sizes override manual ones; the
-   * resize grip takes precedence back until the next fit.
-   */
   const autoFitLiveGrid = useCallback((): void => {
-    const count = liveIds.length
-    if (count === 0) return
-
     const grid = liveGridRef.current
-    if (!grid) return
+    if (!grid || liveFloating) return
+    const size = fitLiveTiles(grid, liveStreams)
+    if (!size) return
+    setTileSizes((current) => ({
+      ...current,
+      ...Object.fromEntries(liveIds.map((id) => [id, size]))
+    }))
+  }, [liveIds, liveStreams, liveFloating, setTileSizes])
 
-    const gridRect = grid.getBoundingClientRect()
-    const gridWidth = gridRect.width
-    if (gridWidth <= 0) return
-
-    const style = window.getComputedStyle(grid)
-    const columnGap = parseFloat(style.columnGap) || 18
-    const rowGap = parseFloat(style.rowGap) || columnGap
-
-    const footer = document.querySelector('.footer')
-    const footerHeight = footer?.getBoundingClientRect().height ?? 0
-    const section = grid.closest('.workspace')
-    const workspacePad = section
-      ? parseFloat(window.getComputedStyle(section).paddingBottom) || 12
-      : 12
-    const availHeight = Math.max(
-      MIN_TILE_HEIGHT,
-      window.innerHeight - gridRect.top - footerHeight - workspacePad - 6
-    )
-
-    let ratioSum = 0
-    for (const id of liveIds) ratioSum += aspectRatios[id] ?? DEFAULT_ASPECT_RATIO
-    const avgRatio = ratioSum / count
-
-    let best: { width: number; area: number } | null = null
-    for (let cols = 1; cols <= count; cols += 1) {
-      const rows = Math.ceil(count / cols)
-      const cellW = (gridWidth - (cols - 1) * columnGap) / cols
-      const cellH = (availHeight - (rows - 1) * rowGap) / rows
-      if (cellW < MIN_TILE_WIDTH || cellH < MIN_TILE_HEIGHT) continue
-
-      const width = Math.min(cellW, cellH * avgRatio)
-      const area = width * (width / avgRatio)
-      if (!best || area > best.area) best = { width, area }
+  const changeLiveSelection = (id: string, checked: boolean): void => {
+    if (!checked) {
+      if (detachedIds.includes(id)) void window.api.closeStreamWindow(id)
+      stopStream(id)
+      return
     }
-
-    if (!best) {
-      // Minimum sizes do not fit either: one column, with scrolling.
-      best = {
-        width: Math.min(Math.max(gridWidth, MIN_TILE_WIDTH), availHeight * avgRatio),
-        area: 0
-      }
-    }
-
-    // floor: rounding up would overflow one column and force a line break
-    // (one tile fewer per row).
-    const width = Math.max(MIN_TILE_WIDTH, Math.floor(best.width))
-    const height = Math.max(MIN_TILE_HEIGHT, Math.floor(width / avgRatio))
-
-    setTileSizes((current) => {
-      const next = { ...current }
-      for (const id of liveIds) next[id] = { width, height }
-      return next
-    })
-  }, [liveIds, aspectRatios, setTileSizes])
+    const stream = streams.find((item) => item.id === id)
+    if (!stream || liveIds.includes(id) || getAvailability(stream.url) !== 'online') return
+    setRunningIds((current) => (current.includes(id) ? current : [...current, id]))
+    setSelectedIds((current) => current.filter((item) => item !== id))
+  }
 
   // A launch from the Library fits the grid once the Live tiles are rendered.
   useEffect(() => {
@@ -587,11 +535,11 @@ export function MainApp(): React.JSX.Element {
     setAvailabilityTick((current) => current + 1)
   }
 
-  const reorderStream = (targetId: string): void => {
-    if (!draggedId || draggedId === targetId) return
+  const reorderStream = (targetId: string, sourceId: string | null = draggedId): void => {
+    if (!sourceId || sourceId === targetId) return
 
     setStreams((current) => {
-      const from = current.findIndex((stream) => stream.id === draggedId)
+      const from = current.findIndex((stream) => stream.id === sourceId)
       const to = current.findIndex((stream) => stream.id === targetId)
       if (from < 0 || to < 0) return current
 
@@ -602,46 +550,6 @@ export function MainApp(): React.JSX.Element {
     })
 
     setDraggedId(null)
-  }
-
-  const startResize = (event: ReactPointerEvent<HTMLButtonElement>, id: string): void => {
-    event.preventDefault()
-    event.stopPropagation()
-
-    const card = event.currentTarget.closest('.stream-card') as HTMLElement | null
-    const grid = event.currentTarget.closest('.stream-grid') as HTMLElement | null
-    if (!card || !grid) return
-
-    const startX = event.clientX
-    const rect = card.getBoundingClientRect()
-    const ratio = aspectRatios[id] || rect.width / Math.max(1, rect.height)
-    const maxWidth = Math.max(MIN_TILE_WIDTH, grid.getBoundingClientRect().width)
-
-    let frame = 0
-    let pendingWidth = rect.width
-
-    const apply = (): void => {
-      frame = 0
-      const width = Math.max(MIN_TILE_WIDTH, Math.min(maxWidth, pendingWidth))
-      const height = Math.max(MIN_TILE_HEIGHT, width / ratio)
-      setTileSizes((current) => ({ ...current, [id]: { width, height } }))
-    }
-
-    const onMove = (moveEvent: globalThis.PointerEvent): void => {
-      pendingWidth = rect.width + moveEvent.clientX - startX
-      if (!frame) frame = requestAnimationFrame(apply)
-    }
-
-    const onUp = (): void => {
-      if (frame) cancelAnimationFrame(frame)
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onUp)
-    }
-
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp, { once: true })
-    window.addEventListener('pointercancel', onUp, { once: true })
   }
 
   const exportStreams = async (): Promise<void> => {
@@ -694,306 +602,330 @@ export function MainApp(): React.JSX.Element {
     void window.api.resetWindowLayout()
   }
 
+  const handleGridAction = useEffectEvent(
+    ({ kind, action }: { kind: GridWindowKind; action: GridWindowAction }) => {
+      switch (action.type) {
+        case 'ratio':
+          setAspectRatios((current) =>
+            current[action.id] === action.ratio
+              ? current
+              : { ...current, [action.id]: action.ratio }
+          )
+          break
+        case 'solo':
+          soloStream(action.id)
+          break
+        case 'stop': {
+          const stream = streams.find((item) => item.id === action.id)
+          if (stream) {
+            invalidateProbeCache(stream.url)
+            setAvailability(stream.url, 'checking')
+          }
+          if (kind === 'live') stopStream(action.id)
+          else setSpectatorIds((current) => current.filter((id) => id !== action.id))
+          break
+        }
+        case 'detach': {
+          const stream = streams.find((item) => item.id === action.id)
+          if (stream) void detachStream(stream)
+          break
+        }
+        case 'resize':
+          setTileSizes((current) => ({ ...current, [action.id]: action.size }))
+          break
+        case 'reorder':
+          reorderStream(action.targetId, action.id)
+          break
+        case 'fit':
+          setTileSizes((current) => ({
+            ...current,
+            ...Object.fromEntries(liveIds.map((id) => [id, action.size]))
+          }))
+          break
+        case 'reset':
+          resetLayout()
+          break
+        case 'stopAll':
+          stopAllRunning()
+          break
+      }
+    }
+  )
+
+  useEffect(() => {
+    const offClosed = window.api.onGridWindowClosed(({ kind, returned }) => {
+      if (kind === 'live') setLiveFloating(false)
+      else setSpectatorFloating(false)
+      if (returned) setView(kind)
+    })
+    const offAction = window.api.onGridWindowAction((event) => handleGridAction(event))
+    return () => {
+      offClosed()
+      offAction()
+    }
+  }, [])
+
   return (
     <main className="app">
-      <TopBar
-        broadcast={broadcast}
-        onOpenSettings={() => {
-          setNotice('')
-          setSettingsOpen(true)
-        }}
-      />
+      <div className="view-frame">
+        <TopBar
+          broadcast={broadcast}
+          view={view}
+          onSelectView={setView}
+          onOpenSettings={() => {
+            setNotice('')
+            setSettingsOpen(true)
+          }}
+        />
 
-      <nav className="view-tabs" role="tablist">
-        <button
-          className={`view-tab${view === 'library' ? ' active' : ''}`}
-          type="button"
-          role="tab"
-          aria-selected={view === 'library'}
-          onClick={() => setView('library')}
-        >
-          {t('tabs.library')}
-        </button>
-        <button
-          className={`view-tab${view === 'live' ? ' active' : ''}`}
-          type="button"
-          role="tab"
-          aria-selected={view === 'live'}
-          onClick={() => setView('live')}
-        >
-          {t('tabs.live')}
-        </button>
-        <button
-          className={`view-tab${view === 'spectator' ? ' active' : ''}`}
-          type="button"
-          role="tab"
-          aria-selected={view === 'spectator'}
-          onClick={() => setView('spectator')}
-        >
-          {t('tabs.spectator')}
-        </button>
-        <button
-          className={`view-tab${view === 'broadcast' ? ' active' : ''}`}
-          type="button"
-          role="tab"
-          aria-selected={view === 'broadcast'}
-          onClick={() => setView('broadcast')}
-        >
-          {t('tabs.broadcast')}
-        </button>
-      </nav>
+        <div className="view-pane">
+          <section className="workspace" hidden={view !== 'library'}>
+            <div className="section-heading">
+              <div>
+                <h2>{t('library.title')}</h2>
+                <p>{t('library.count', { count: streams.length })}</p>
+              </div>
 
-      <section className="workspace" hidden={view !== 'library'}>
-        <div className="section-heading">
-          <div>
-            <h2>{t('library.title')}</h2>
-            <p>{t('library.count', { count: streams.length })}</p>
-          </div>
-
-          <div className="library-actions">
-            {streams.length > 0 && (
-              <>
+              <div className="library-actions">
+                {streams.length > 0 && (
+                  <>
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      onClick={selectAllAvailable}
+                      title={t('library.selectAllHint')}
+                      aria-label={t('library.selectAllHint')}
+                    >
+                      <Icon name="check" size={14} />
+                      <span>{t('library.selectAll')}</span>
+                    </button>
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      onClick={() => setSelectedIds([])}
+                      title={t('library.clearSelectionHint')}
+                      aria-label={t('library.clearSelectionHint')}
+                    >
+                      <Icon name="close" size={14} />
+                      <span>{t('library.clearSelection')}</span>
+                    </button>
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      onClick={refreshAvailability}
+                      title={t('library.refreshHint')}
+                      aria-label={t('library.refreshHint')}
+                    >
+                      <Icon name="refresh" size={14} />
+                      <span>{t('library.refresh')}</span>
+                    </button>
+                  </>
+                )}
                 <button
-                  className="secondary-button"
+                  className="primary-button"
                   type="button"
-                  onClick={selectAllAvailable}
-                  title={t('library.selectAllHint')}
-                  aria-label={t('library.selectAllHint')}
+                  onClick={() => setStreamDialog({ mode: 'add' })}
                 >
-                  <Icon name="check" size={14} />
-                  <span>{t('library.selectAll')}</span>
+                  + {t('header.addStream')}
                 </button>
-                <button
-                  className="secondary-button"
-                  type="button"
-                  onClick={() => setSelectedIds([])}
-                  title={t('library.clearSelectionHint')}
-                  aria-label={t('library.clearSelectionHint')}
-                >
-                  <Icon name="close" size={14} />
-                  <span>{t('library.clearSelection')}</span>
-                </button>
-                <button
-                  className="secondary-button"
-                  type="button"
-                  onClick={refreshAvailability}
-                  title={t('library.refreshHint')}
-                  aria-label={t('library.refreshHint')}
-                >
-                  <Icon name="refresh" size={14} />
-                  <span>{t('library.refresh')}</span>
-                </button>
-              </>
-            )}
-            <button
-              className="primary-button"
-              type="button"
-              onClick={() => setStreamDialog({ mode: 'add' })}
-            >
-              + {t('header.addStream')}
-            </button>
-          </div>
-        </div>
+              </div>
+            </div>
 
-        {/* Launch row under the heading: the row is permanent while streams
+            {/* Launch row under the heading: the row is permanent while streams
             exist (launch buttons disabled with an empty selection), so the
             heading buttons and the list never move. */}
-        {streams.length > 0 && (
-          <div className="selection-bar">
-            <span className="selection-count">
-              {t('library.selectedCount', { count: selectedIds.length })}
-            </span>
-            <button
-              className="primary-button"
-              type="button"
-              disabled={selectedAvailableCount === 0}
-              onClick={() => startStreams(selectedIds)}
-            >
-              <Icon name="play" size={14} />
-              <span>{t('library.launchLive')}</span>
-            </button>
-            <button
-              className="secondary-button"
-              type="button"
-              disabled={selectedAvailableCount === 0}
-              onClick={() => void startAsMiniatures(selectedIds)}
-              title={t('library.launchMiniHint')}
-            >
-              <Icon name="detach" size={14} />
-              <span>{t('library.launchMini')}</span>
-            </button>
-          </div>
-        )}
+            {streams.length > 0 && (
+              <div className="selection-bar">
+                <span className="selection-count">
+                  {t('library.selectedCount', { count: selectedIds.length })}
+                </span>
+                <button
+                  className="primary-button"
+                  type="button"
+                  disabled={selectedAvailableCount === 0}
+                  onClick={() => startStreams(selectedIds)}
+                >
+                  <Icon name="play" size={14} />
+                  <span>{t('library.launchLive')}</span>
+                </button>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  disabled={selectedAvailableCount === 0}
+                  onClick={() => void startAsMiniatures(selectedIds)}
+                  title={t('library.launchMiniHint')}
+                >
+                  <Icon name="detach" size={14} />
+                  <span>{t('library.launchMini')}</span>
+                </button>
+              </div>
+            )}
 
-        {streams.length === 0 ? (
-          <EmptyState />
-        ) : (
-          <div className="library-list" ref={libraryListRef}>
-            {streams.map((stream) => (
-              <LibraryRow
-                key={stream.id}
-                stream={stream}
-                probing={view === 'library'}
-                running={runningIds.includes(stream.id)}
-                detached={detachedIds.includes(stream.id)}
-                selected={selectedIds.includes(stream.id)}
-                iceServers={iceServers}
-                refreshTick={availabilityTick}
-                onSelect={(id, selected) =>
-                  setSelectedIds((current) =>
-                    selected ? [...current, id] : current.filter((item) => item !== id)
-                  )
-                }
-                onToggle={toggleFromLibrary}
-                onDetach={(item) => void detachStream(item)}
-                onEdit={(item) => setStreamDialog({ mode: 'edit', stream: item })}
-                onRemove={requestRemoval}
-                onDragStart={() => setDraggedId(stream.id)}
-                onDragEnd={() => setDraggedId(null)}
-                onDrop={() => reorderStream(stream.id)}
-              />
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="workspace" hidden={view !== 'live'}>
-        <div className="section-heading">
-          <div>
-            <h2>{t('live.title')}</h2>
-            <p>{t('live.count', { count: liveIds.length })}</p>
-          </div>
-
-          {liveIds.length > 0 && (
-            <div className="live-toolbar">
-              <button
-                className="secondary-button"
-                type="button"
-                onClick={() => autoFitLiveGrid()}
-                title={t('live.fitHint')}
-                aria-label={t('live.fitHint')}
-              >
-                <Icon name="grid" size={14} />
-                <span>{t('live.fit')}</span>
-              </button>
-              <button
-                className="secondary-button"
-                type="button"
-                onClick={resetLayout}
-                title={t('live.resetHint')}
-                aria-label={t('live.resetHint')}
-              >
-                <Icon name="refresh" size={14} />
-                <span>{t('live.reset')}</span>
-              </button>
-              <button className="secondary-button danger" type="button" onClick={stopAllRunning}>
-                <Icon name="stop" size={13} />
-                <span>{t('live.stopAll')}</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {liveIds.length === 0 ? (
-          <div className="empty-state">
-            <div className="empty-icon">
-              <Icon name="play" size={26} />
-            </div>
-            <h2>{t('live.empty.title')}</h2>
-            <p>{t('live.empty.body')}</p>
-            <button className="primary-button" type="button" onClick={() => setView('library')}>
-              {t('live.empty.action')}
-            </button>
-          </div>
-        ) : (
-          <div className="stream-grid" ref={liveGridRef}>
-            {streams
-              .filter((stream) => runningIds.includes(stream.id) || detachedIds.includes(stream.id))
-              .map((stream) => {
-                const size = tileSizes[stream.id]
-                const detached = detachedIds.includes(stream.id)
-
-                return (
-                  <div
+            {streams.length === 0 ? (
+              <EmptyState />
+            ) : (
+              <div className="library-list" ref={libraryListRef}>
+                {streams.map((stream) => (
+                  <LibraryRow
                     key={stream.id}
-                    className="sortable-stream"
-                    style={
-                      size
-                        ? {
-                            width: `${size.width}px`,
-                            maxWidth: 'none',
-                            flex: `0 0 ${size.width}px`,
-                            height: size.height
-                          }
-                        : undefined
+                    stream={stream}
+                    probing={view === 'library'}
+                    running={runningIds.includes(stream.id)}
+                    detached={detachedIds.includes(stream.id)}
+                    selected={selectedIds.includes(stream.id)}
+                    iceServers={iceServers}
+                    refreshTick={availabilityTick}
+                    onSelect={(id, selected) =>
+                      setSelectedIds((current) =>
+                        selected ? [...current, id] : current.filter((item) => item !== id)
+                      )
                     }
-                    draggable
-                    onDragStart={(event) => {
-                      const target = event.target as HTMLElement | null
-                      if (
-                        target?.closest(
-                          'button, input, video, .view-controls, .audio-controls, .video-container'
-                        )
-                      ) {
-                        event.preventDefault()
-                        return
-                      }
-
-                      setDraggedId(stream.id)
-                    }}
+                    onToggle={toggleFromLibrary}
+                    onDetach={(item) => void detachStream(item)}
+                    onEdit={(item) => setStreamDialog({ mode: 'edit', stream: item })}
+                    onRemove={requestRemoval}
+                    onDragStart={() => setDraggedId(stream.id)}
                     onDragEnd={() => setDraggedId(null)}
-                    onDragOver={(event) => event.preventDefault()}
                     onDrop={() => reorderStream(stream.id)}
-                  >
-                    {detached ? (
-                      <DetachedCard
-                        stream={stream}
-                        onReturn={(id) => void window.api.returnToApp(id)}
-                      />
-                    ) : (
-                      <StreamCard
-                        stream={stream}
-                        active={view !== 'spectator'}
-                        audio={getAudio(stream.id)}
-                        solo={unmutedIds.length === 1 && unmutedIds[0] === stream.id}
-                        size={size}
-                        aspectRatio={aspectRatios[stream.id]}
-                        iceServers={iceServers}
-                        onStop={stopStream}
-                        onUnavailable={stopStream}
-                        onDetach={(item) => void detachStream(item)}
-                        onAudioChange={updateAudio}
-                        onSolo={soloStream}
-                        onAspectRatio={(id, ratio) =>
-                          setAspectRatios((current) => ({ ...current, [id]: ratio }))
-                        }
-                        onResizeStart={startResize}
-                      />
-                    )}
-                  </div>
-                )
-              })}
-          </div>
-        )}
-      </section>
+                  />
+                ))}
+              </div>
+            )}
+          </section>
 
-      <SpectatorPage
-        visible={view === 'spectator'}
-        streams={streams}
-        selectedIds={spectatorIds}
-        setSelectedIds={setSpectatorIds}
-        aspectRatios={aspectRatios}
-        iceServers={iceServers}
-        getAudio={getAudio}
-        onAudioChange={updateAudio}
-        onSolo={soloStream}
-        onAspectRatio={(id, ratio) => setAspectRatios((current) => ({ ...current, [id]: ratio }))}
-        onOpenLibrary={() => setView('library')}
-        floating={spectatorFloating}
-        onFloat={() => void openSpectatorWindow()}
-        onReturn={() => void window.api.closeSpectatorWindow(true)}
-      />
-      <BroadcastPage visible={view === 'broadcast'} iceServers={iceServers} broadcast={broadcast} />
+          <section className="workspace" hidden={view !== 'live'}>
+            <div className="section-heading">
+              <div>
+                <h2>{t('live.title')}</h2>
+                <p>{t('live.count', { count: liveIds.length })}</p>
+              </div>
+
+              <div className="live-toolbar">
+                <LiveStreamPicker
+                  visible={view === 'live'}
+                  streams={streams}
+                  selectedIds={liveIds}
+                  iceServers={iceServers}
+                  onChange={changeLiveSelection}
+                />
+                <button
+                  className="secondary-button"
+                  type="button"
+                  disabled={!liveFloating && !liveIds.length}
+                  onClick={() =>
+                    liveFloating
+                      ? void window.api.closeGridWindow('live', true)
+                      : void openFloatingGrid('live')
+                  }
+                >
+                  <Icon name={liveFloating ? 'back' : 'detach'} size={14} />
+                  {t(liveFloating ? 'stream.detached.return' : 'spectator.float')}
+                </button>
+                {liveIds.length > 0 && (
+                  <>
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      onClick={autoFitLiveGrid}
+                      disabled={liveFloating}
+                      title={t('live.fitHint')}
+                      aria-label={t('live.fitHint')}
+                    >
+                      <Icon name="grid" size={14} />
+                      <span>{t('live.fit')}</span>
+                    </button>
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      onClick={resetLayout}
+                      title={t('live.resetHint')}
+                      aria-label={t('live.resetHint')}
+                    >
+                      <Icon name="refresh" size={14} />
+                      <span>{t('live.reset')}</span>
+                    </button>
+                    <button
+                      className="secondary-button danger"
+                      type="button"
+                      onClick={stopAllRunning}
+                    >
+                      <Icon name="stop" size={13} />
+                      <span>{t('live.stopAll')}</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {liveFloating ? (
+              <div className="empty-state">
+                <Icon name="detach" size={32} />
+                <h2>{t('spectator.floating')}</h2>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => void window.api.closeGridWindow('live', true)}
+                >
+                  {t('stream.detached.return')}
+                </button>
+              </div>
+            ) : liveIds.length === 0 ? (
+              <div className="empty-state">
+                <div className="empty-icon">
+                  <Icon name="play" size={26} />
+                </div>
+                <h2>{t('live.empty.title')}</h2>
+                <p>{t('live.empty.body')}</p>
+                <button className="primary-button" type="button" onClick={() => setView('library')}>
+                  {t('live.empty.action')}
+                </button>
+              </div>
+            ) : (
+              <LiveGrid
+                gridRef={liveGridRef}
+                streams={liveStreams}
+                active={view !== 'spectator'}
+                soloId={unmutedIds.length === 1 ? unmutedIds[0] : null}
+                iceServers={iceServers}
+                onStop={stopStream}
+                onDetach={(stream) => void detachStream(stream)}
+                onReturn={(id) => void window.api.returnToApp(id)}
+                onAudioChange={updateAudio}
+                onSolo={soloStream}
+                onAspectRatio={(id, ratio) =>
+                  setAspectRatios((current) => ({ ...current, [id]: ratio }))
+                }
+                onResize={(id, size) => setTileSizes((current) => ({ ...current, [id]: size }))}
+                onReorder={(id, targetId) => reorderStream(targetId, id)}
+              />
+            )}
+          </section>
+
+          <SpectatorPage
+            visible={view === 'spectator'}
+            streams={streams}
+            selectedIds={spectatorIds}
+            setSelectedIds={setSpectatorIds}
+            aspectRatios={aspectRatios}
+            iceServers={iceServers}
+            getAudio={getAudio}
+            onAudioChange={updateAudio}
+            onSolo={soloStream}
+            onAspectRatio={(id, ratio) =>
+              setAspectRatios((current) => ({ ...current, [id]: ratio }))
+            }
+            onOpenLibrary={() => setView('library')}
+            floating={spectatorFloating}
+            onFloat={() => void openFloatingGrid('spectator')}
+            onReturn={() => void window.api.closeGridWindow('spectator', true)}
+          />
+          <BroadcastPage
+            visible={view === 'broadcast'}
+            iceServers={iceServers}
+            broadcast={broadcast}
+          />
+        </div>
+      </div>
       <Footer version={appState.version} update={update} />
 
       <SettingsDialog

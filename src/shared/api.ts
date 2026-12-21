@@ -5,8 +5,9 @@ import type {
   BroadcastPaths,
   BroadcastState,
   ImportedStreams,
-  SpectatorWindowAction,
-  SpectatorWindowStream,
+  GridWindowAction,
+  GridWindowKind,
+  GridWindowStream,
   Stream,
   StreamWindowPayload,
   StreamWindowUpdate,
@@ -20,16 +21,20 @@ export type MultiviewApi = {
   getAppState: () => Promise<AppState>
   setMainMinimumWidth: (width: number) => Promise<void>
   openStreamWindow: (stream: StreamWindowPayload) => Promise<void>
-  openSpectatorWindow: (streams: SpectatorWindowStream[]) => Promise<void>
-  updateSpectatorWindow: (streams: SpectatorWindowStream[]) => Promise<void>
-  getSpectatorWindowStreams: () => Promise<SpectatorWindowStream[]>
-  closeSpectatorWindow: (returnToApp: boolean) => Promise<void>
-  setSpectatorWindowPinned: (pinned: boolean) => Promise<void>
-  toggleSpectatorWindowFullscreen: () => Promise<void>
-  spectatorWindowAction: (action: SpectatorWindowAction) => Promise<void>
-  onSpectatorWindowStreams: (callback: (streams: SpectatorWindowStream[]) => void) => () => void
-  onSpectatorWindowClosed: (callback: (returned: boolean) => void) => () => void
-  onSpectatorWindowAction: (callback: (action: SpectatorWindowAction) => void) => () => void
+  openGridWindow: (kind: GridWindowKind, streams: GridWindowStream[]) => Promise<void>
+  updateGridWindow: (kind: GridWindowKind, streams: GridWindowStream[]) => Promise<void>
+  getGridWindowStreams: () => Promise<GridWindowStream[]>
+  closeGridWindow: (kind: GridWindowKind, returnToApp: boolean) => Promise<void>
+  setGridWindowPinned: (pinned: boolean) => Promise<void>
+  toggleGridWindowFullscreen: () => Promise<void>
+  gridWindowAction: (action: GridWindowAction) => Promise<void>
+  onGridWindowStreams: (callback: (streams: GridWindowStream[]) => void) => () => void
+  onGridWindowClosed: (
+    callback: (event: { kind: GridWindowKind; returned: boolean }) => void
+  ) => () => void
+  onGridWindowAction: (
+    callback: (event: { kind: GridWindowKind; action: GridWindowAction }) => void
+  ) => () => void
   closeStreamWindow: (id: string) => Promise<void>
   returnToApp: (id: string) => Promise<void>
   setStreamWindowAspectRatio: (id: string, ratio: number) => Promise<void>

@@ -4,12 +4,22 @@ import type { BroadcastModel } from '../hooks/useBroadcast'
 import { BroadcastControls } from './BroadcastControls'
 import { Icon } from './Icon'
 
+const views = ['library', 'live', 'spectator', 'broadcast'] as const
+export type MainView = (typeof views)[number]
+
 type TopBarProps = {
   onOpenSettings: () => void
   broadcast: BroadcastModel
+  view: MainView
+  onSelectView: (view: MainView) => void
 }
 
-export function TopBar({ onOpenSettings, broadcast }: TopBarProps): React.JSX.Element {
+export function TopBar({
+  onOpenSettings,
+  broadcast,
+  view,
+  onSelectView
+}: TopBarProps): React.JSX.Element {
   const { t } = useI18n()
 
   return (
@@ -21,6 +31,21 @@ export function TopBar({ onOpenSettings, broadcast }: TopBarProps): React.JSX.El
           <p>{t('app.tagline')}</p>
         </div>
       </div>
+
+      <nav className="view-tabs topbar-tabs" role="tablist">
+        {views.map((tab) => (
+          <button
+            key={tab}
+            className={`view-tab${view === tab ? ' active' : ''}`}
+            type="button"
+            role="tab"
+            aria-selected={view === tab}
+            onClick={() => onSelectView(tab)}
+          >
+            {t(`tabs.${tab}`)}
+          </button>
+        ))}
+      </nav>
 
       <div className="topbar-actions">
         <BroadcastControls broadcast={broadcast} header />
