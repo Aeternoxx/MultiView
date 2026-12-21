@@ -214,8 +214,10 @@ jobs:
           version=$(node -p "require('./package.json').version")
           appimage="dist/multiview-$version.AppImage"
           manifest="dist/$UPDATE_CHANNEL-linux.yml"
-          if [ ! -f "$appimage" ] || [ ! -f "$appimage.blockmap" ] || [ ! -f "$manifest" ]; then
-            echo "Release AppImage, blockmap or channel manifest is missing." >&2
+          # The AppImage blockmap is embedded by electron-builder, so no
+          # separate .blockmap file exists for it (unlike the nsis installer).
+          if [ ! -f "$appimage" ] || [ ! -f "$manifest" ]; then
+            echo "Release AppImage or channel manifest is missing." >&2
             exit 1
           fi
           other=latest; [ "$UPDATE_CHANNEL" = "beta" ] && other=beta
@@ -236,5 +238,4 @@ jobs:
           files: |
             dist/*.AppImage
             dist/*.deb
-            dist/*.blockmap
             dist/${{ steps.channel.outputs.name }}-linux.yml
