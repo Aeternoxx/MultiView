@@ -31,7 +31,9 @@ export function BroadcastControls({
       ? 'broadcast.busy'
       : header && phase === 'unconfigured'
         ? 'broadcast.status.unconfiguredShort'
-        : phaseLabels[phase]
+        : state?.engine === 'gsr' && phase === 'unconfigured'
+          ? 'broadcast.gsrUnconfigured'
+          : phaseLabels[phase]
 
   return (
     <div className={header ? 'broadcast-controls broadcast-controls-header' : 'broadcast-controls'}>

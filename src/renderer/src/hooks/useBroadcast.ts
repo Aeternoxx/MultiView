@@ -3,6 +3,7 @@ import type {
   BroadcastCommand,
   BroadcastPaths,
   BroadcastState,
+  GsrStreamOptions,
   ObsChoice,
   ObsCollection
 } from '@shared/types'
@@ -10,7 +11,11 @@ import { useI18n } from '../i18n'
 import { STORAGE_KEYS } from '../lib/storage'
 import { usePersistentState } from './usePersistentState'
 
+type GsrDraft = { url: string; options: GsrStreamOptions }
+
 export type BroadcastModel = {
+  gsrDraft: GsrDraft | null
+  setGsrDraft: (value: GsrDraft | null) => void
   state: BroadcastState | null
   paths: BroadcastPaths | undefined
   active: boolean
@@ -41,6 +46,7 @@ function defaultScene(collection: ObsCollection | undefined): string {
 export function useBroadcast(): BroadcastModel {
   const { t } = useI18n()
   const [state, setState] = useState<BroadcastState | null>(null)
+  const [gsrDraft, setGsrDraft] = useState<GsrDraft | null>(null)
   const [draft, setDraft] = useState<BroadcastPaths | null>(null)
   const [pending, setPending] = useState(false)
   const [localError, setLocalError] = useState('')
@@ -112,13 +118,16 @@ export function useBroadcast(): BroadcastModel {
     state &&
     (paths.obsConfig !== state.paths.obsConfig || paths.obsInstall !== state.paths.obsInstall)
   )
-  const canStart = Boolean(
-    state?.configured &&
-    (state.captureMode === 'any_fullscreen' ||
-      (state.captureMode === 'window' &&
-        state.selected &&
-        state.windows.some((candidate) => candidate.value === state.selected)))
-  )
+  const canStart =
+    state?.engine === 'gsr'
+      ? /^https?:\/\/[^\s]+$/i.test((gsrDraft?.url ?? state.whipUrl).trim())
+      : Boolean(
+          state?.configured &&
+          (state.captureMode === 'any_fullscreen' ||
+            (state.captureMode === 'window' &&
+              state.selected &&
+              state.windows.some((candidate) => candidate.value === state.selected)))
+        )
   const profile =
     [profileChoice, state?.profile, state?.activeProfile].find((id) =>
       state?.profiles.some((item) => item.id === id)
@@ -157,8 +166,18 @@ export function useBroadcast(): BroadcastModel {
         setSceneChoice(null)
         command = { type: 'import' }
       }
+      if (command.type === 'start' && state?.engine === 'gsr' && gsrDraft) {
+        const saved = await window.api.broadcastCommand({ type: 'gsrConfig', ...gsrDraft })
+        setState(saved)
+        if (saved.error) {
+          setLocalError(saved.error)
+          return
+        }
+        setGsrDraft(null)
+      }
       const next = await window.api.broadcastCommand(command)
       setState(next)
+      if (command.type === 'gsrConfig' && !next.error) setGsrDraft(null)
       if (command.type === 'paths') {
         setDraft(null)
         setProfileChoice(null)
@@ -208,6 +227,8 @@ export function useBroadcast(): BroadcastModel {
   }
 
   return {
+    gsrDraft,
+    setGsrDraft,
     state,
     paths,
     active,

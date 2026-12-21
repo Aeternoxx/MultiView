@@ -16,17 +16,19 @@ export function BroadcastPreview({
   const { t } = useI18n()
   const [enabled, setEnabled] = useState(false)
   const [whep, setWhep] = useState(false)
+  const remoteOnly = state.engine === 'gsr'
+  const useWhep = remoteOnly || whep
   const [override, setOverride] = useState<string | null>(null)
   const [image, setImage] = useState<string | null>(null)
   const [failure, setFailure] = useState('')
   const videoRef = useRef<HTMLVideoElement>(null)
   const url = override ?? state.whepUrl
   const normalized = normalizeStreamUrl(url) ?? ''
-  const localActive = visible && enabled && !whep
+  const localActive = visible && enabled && !useWhep
   const whepActive =
     visible &&
     enabled &&
-    whep &&
+    useWhep &&
     !!normalized &&
     ['connecting', 'waiting-capture', 'live', 'reconnecting'].includes(state.phase)
   const { status, error, retry } = useWhepPlayer({
@@ -78,7 +80,8 @@ export function BroadcastPreview({
           <input
             type="checkbox"
             role="switch"
-            checked={whep}
+            checked={useWhep}
+            disabled={remoteOnly}
             onChange={(event) => {
               setWhep(event.target.checked)
               setImage(null)
@@ -88,7 +91,7 @@ export function BroadcastPreview({
           {t('broadcast.previewWhep')}
         </label>
       </div>
-      {whep && (
+      {useWhep && (
         <label className="modal-field">
           <span>{t('broadcast.previewUrl')}</span>
           <input value={url} onChange={(event) => setOverride(event.target.value)} />
@@ -96,22 +99,22 @@ export function BroadcastPreview({
       )}
       {enabled && (
         <div className="broadcast-preview">
-          {whep ? (
+          {useWhep ? (
             <video ref={videoRef} autoPlay playsInline muted hidden={!whepActive} />
           ) : localActive && image ? (
             <img src={`data:image/bmp;base64,${image}`} alt={t('broadcast.preview')} />
           ) : null}
-          {whep && (!whepActive || status !== 'live') && (
+          {useWhep && (!whepActive || status !== 'live') && (
             <p className="modal-hint">
               {error ? t('broadcast.previewError') : t('broadcast.previewWaiting')}
             </p>
           )}
-          {!whep && !image && (
+          {!useWhep && !image && (
             <p className="modal-hint">{failure || t('broadcast.previewWaiting')}</p>
           )}
         </div>
       )}
-      {whep && enabled && error && (
+      {useWhep && enabled && error && (
         <button className="secondary-button" onClick={retry}>
           {t('stream.retry')}
         </button>

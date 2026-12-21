@@ -1,143 +1,132 @@
-name: Release
+name: Release builds
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [integrate-linux]
+    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  windows:
-    runs-on: windows-latest
-
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      channel: ${{ steps.plan.outputs.channel }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      latest: ${{ steps.plan.outputs.latest }}
+      publish: ${{ steps.plan.outputs.publish }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Validate version and choose channel
+        id: plan
+        run: node scripts/release-plan.mjs
 
-      - uses: actions/setup-node@v4
+  windows:
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
-
       - run: npm ci
-
       - name: Prepare Rust toolchain for MiniOBS
         run: rustup toolchain install stable --profile minimal
+      - run: npm test
+      - run: cargo test --manifest-path native/miniobs/Cargo.toml --locked
+      - name: Build installer
+        env:
+          UPDATE_CHANNEL: ${{ needs.prepare.outputs.channel }}
+        run: npm run build:win -- --publish never "-c.publish.channel=$env:UPDATE_CHANNEL"
+      - name: Validate update artifacts
+        run: node scripts/validate-release-artifacts.mjs windows "${{ needs.prepare.outputs.channel }}"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows-installers
+          if-no-files-found: error
+          path: |
+            dist/*.exe
+            dist/*.blockmap
+            dist/${{ needs.prepare.outputs.channel }}.yml
 
-      - name: Validate release version and choose channel
-        id: channel
-        shell: pwsh
-        run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $lock = Get-Content package-lock.json -Raw | ConvertFrom-Json -AsHashtable
-          $tag = $env:GITHUB_REF_NAME
-          if ($tag -cne "v$version" -or $lock.version -cne $version -or $lock.packages[''].version -cne $version) {
-            throw "Release tag, package.json and package-lock.json must have the same version."
-          }
-          if ($version -cmatch '^\d+\.\d+\.\d+-beta\.(0|[1-9]\d*)$') {
-            "name=beta" >> $env:GITHUB_OUTPUT
-            "prerelease=true" >> $env:GITHUB_OUTPUT
-            "latest=false" >> $env:GITHUB_OUTPUT
-          } elseif ($version -cmatch '^\d+\.\d+\.\d+$') {
-            "name=latest" >> $env:GITHUB_OUTPUT
-            "prerelease=false" >> $env:GITHUB_OUTPUT
-            "latest=true" >> $env:GITHUB_OUTPUT
-          } else {
-            throw "Only stable and numbered beta releases are supported."
-          }
+  linux:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Build AppImage and Debian package
+        env:
+          UPDATE_CHANNEL: ${{ needs.prepare.outputs.channel }}
+        run: npm run build:linux -- --publish never "-c.publish.channel=$UPDATE_CHANNEL"
+      - name: Validate update artifacts
+        run: node scripts/validate-release-artifacts.mjs linux "${{ needs.prepare.outputs.channel }}"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: linux-installers
+          if-no-files-found: error
+          path: |
+            dist/*.AppImage
+            dist/*.deb
+            dist/${{ needs.prepare.outputs.channel }}-linux.yml
 
-      # Release notes are written in the repo, named after the tag. GitHub has
-      # nothing to generate for this repository — the commits go straight to
-      # main, with no pull requests to list — so a bare tag would otherwise
-      # publish a release that says nothing.
+  publish:
+    # Publish a single complete release only after both platforms pass.
+    needs: [prepare, windows, linux]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: '*-installers'
+          path: dist
+          merge-multiple: true
       - name: Pick the release notes
         id: notes
         shell: bash
         run: |
           notes="docs/release-notes/${GITHUB_REF_NAME}.md"
           if [ -f "$notes" ]; then
-            cp "$notes" release-notes.md
-            echo "file=release-notes.md" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::no ${notes}: this release will only carry the commit list"
+            echo "file=$notes" >> "$GITHUB_OUTPUT"
           fi
-
-      # softprops/action-gh-release publishes the assets below. electron-builder
-      # would otherwise try to publish by itself because it detects the git tag
-      # and the GitHub remote, then fail without a GH_TOKEN.
-      - name: Build installer
-        env:
-          UPDATE_CHANNEL: ${{ steps.channel.outputs.name }}
-        run: npm run build:win -- --publish never "-c.publish.channel=$env:UPDATE_CHANNEL"
-
-      # The channel manifest and blockmap are required: the in-app updater
-      # reads them, and the blockmap is what makes the download incremental.
-      - name: Validate update artifacts
-        shell: pwsh
-        env:
-          UPDATE_CHANNEL: ${{ steps.channel.outputs.name }}
-        run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $installer = "MultiView-$version-setup.exe"
-          $manifest = "dist/$env:UPDATE_CHANNEL.yml"
-          if (!(Test-Path "dist/$installer") -or !(Test-Path "dist/$installer.blockmap") -or !(Test-Path $manifest)) {
-            throw "Release installer, blockmap or channel manifest is missing."
-          }
-          $otherChannel = if ($env:UPDATE_CHANNEL -eq 'beta') { 'latest' } else { 'beta' }
-          if (Test-Path "dist/$otherChannel.yml") {
-            throw "Unexpected manifest for the other update channel."
-          }
-          $metadata = Get-Content $manifest -Raw
-          if ($metadata -notmatch "(?m)^version: ['""]?$([regex]::Escape($version))['""]?\s*$" -or
-              $metadata -notmatch [regex]::Escape($installer)) {
-            throw "Channel manifest does not describe the built installer."
-          }
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-installers
-          path: |
-            dist/*.exe
-            dist/*.blockmap
-            dist/${{ steps.channel.outputs.name }}.yml
-
-      # `body_path` and `generate_release_notes` cannot be combined, so the two
-      # cases are two steps: the only difference between them is the text.
-      - uses: softprops/action-gh-release@v2
-        if: ${{ steps.notes.outputs.file != '' }}
+      - uses: softprops/action-gh-release@v3
+        if: steps.notes.outputs.file != ''
         with:
           name: MultiView ${{ github.ref_name }}
-          prerelease: ${{ steps.channel.outputs.prerelease }}
-          make_latest: ${{ steps.channel.outputs.latest }}
+          prerelease: ${{ needs.prepare.outputs.prerelease }}
+          make_latest: ${{ needs.prepare.outputs.latest }}
           fail_on_unmatched_files: true
           body_path: ${{ steps.notes.outputs.file }}
-          files: |
-            dist/*.exe
-            dist/*.blockmap
-            dist/${{ steps.channel.outputs.name }}.yml
-
-      - uses: softprops/action-gh-release@v2
-        if: ${{ steps.notes.outputs.file == '' }}
+          files: dist/*
+      - uses: softprops/action-gh-release@v3
+        if: steps.notes.outputs.file == ''
         with:
           name: MultiView ${{ github.ref_name }}
-          prerelease: ${{ steps.channel.outputs.prerelease }}
-          make_latest: ${{ steps.channel.outputs.latest }}
+          prerelease: ${{ needs.prepare.outputs.prerelease }}
+          make_latest: ${{ needs.prepare.outputs.latest }}
           fail_on_unmatched_files: true
-          # No notes were written for this tag. Publish anyway rather than
-          # leave the tag with no downloadable release at all.
           generate_release_notes: true
-          files: |
-            dist/*.exe
-            dist/*.blockmap
-            dist/${{ steps.channel.outputs.name }}.yml
-
-      # Trim only the channel being published, preserving the other channel.
+          files: dist/*
+      # Retain the newest three releases of the channel just published.
       - name: Trim old releases
-        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          UPDATE_CHANNEL: ${{ steps.channel.outputs.name }}
+          UPDATE_CHANNEL: ${{ needs.prepare.outputs.channel }}
+        shell: pwsh
         run: |
           $pages = gh api --paginate --slurp "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json -AsHashtable -NoEnumerate
           if ($LASTEXITCODE -ne 0) { throw "Unable to list releases." }

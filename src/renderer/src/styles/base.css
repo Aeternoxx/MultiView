@@ -135,6 +135,13 @@ a:focus-visible {
   background: #2b303b;
 }
 
+/* Pending changes: the save button reads as active, not greyed out. */
+.secondary-button.save-ready {
+  border-color: #7669fa;
+  background: var(--accent);
+  color: #fff;
+}
+
 .secondary-button.danger {
   border-color: #4d343b;
   color: #f2a6af;

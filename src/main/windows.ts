@@ -1,5 +1,6 @@
 import { app, BrowserWindow, screen, shell } from 'electron'
 import { join } from 'path'
+import { watchKwinMinimized } from './linux-window-focus'
 import { is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import type { StreamWindowPayload, StreamWindowUpdate } from '../shared/types'
@@ -20,6 +21,7 @@ type StreamWindowEntry = {
 const streamWindows = new Map<string, StreamWindowEntry>()
 
 let mainWindow: BrowserWindow | null = null
+let mainMinimized = false
 
 /** Main window chassis minimum: wide enough for a default tile and the padding. */
 const MAIN_MIN_WIDTH = 720
@@ -80,9 +82,16 @@ export function sendToMain(channel: string, ...args: unknown[]): void {
 
 function multiviewHasFocus(): boolean {
   const focused = BrowserWindow.getFocusedWindow()
-  if (focused && !focused.isDestroyed()) return true
+  if (focused && !focused.isDestroyed() && focused !== mainWindow) return true
 
-  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()) return true
+  if (
+    mainWindow &&
+    !mainWindow.isDestroyed() &&
+    !mainMinimized &&
+    !mainWindow.isMinimized() &&
+    (focused === mainWindow || mainWindow.isFocused())
+  )
+    return true
 
   for (const entry of streamWindows.values()) {
     if (!entry.window.isDestroyed() && entry.window.isFocused()) return true
@@ -97,6 +106,10 @@ function multiviewHasFocus(): boolean {
  * keyboard through so the game keeps control. Bringing MultiView back to the
  * front restores them. Unpinned windows are normal desktop windows and are
  * never affected.
+ *
+ * A minimized main window owns no focus even if Electron still reports it as
+ * focused: the miniatures must stay click-through while MultiView is out of
+ * the front, so the KWin watcher state participates here.
  *
  * Electron has no global switch, so the state is applied to every window.
  */
@@ -215,6 +228,9 @@ export function createMainWindow(): BrowserWindow {
     minWidth: MAIN_MIN_WIDTH,
     minHeight: MAIN_MIN_HEIGHT,
     show: false,
+    // Matches the app background so the first paint is not a grey/white flash
+    // before the renderer CSS lands on cold starts.
+    backgroundColor: '#050609',
     autoHideMenuBar: true,
     icon,
     webPreferences: {
@@ -226,6 +242,19 @@ export function createMainWindow(): BrowserWindow {
   })
 
   mainWindow = window
+  mainMinimized = false
+  const stopMinimizedWatcher = watchKwinMinimized((minimized) => {
+    mainMinimized = minimized
+    schedulePointerMode()
+  })
+  window.on('minimize', () => {
+    mainMinimized = true
+    schedulePointerMode()
+  })
+  window.on('restore', () => {
+    mainMinimized = false
+    schedulePointerMode()
+  })
   hardenWindow(window)
 
   window.on('ready-to-show', () => window.show())
@@ -242,6 +271,7 @@ export function createMainWindow(): BrowserWindow {
   window.on('close', persistMain)
 
   window.on('closed', () => {
+    stopMinimizedWatcher()
     if (mainWindow === window) mainWindow = null
 
     if (process.platform !== 'darwin') {
@@ -249,7 +279,9 @@ export function createMainWindow(): BrowserWindow {
     }
   })
 
-  loadRenderer(window)
+  // --view= allows launching straight on a tab (used for screenshots).
+  const viewArg = process.argv.find((arg) => arg.startsWith('--view='))
+  loadRenderer(window, viewArg ? { view: viewArg.slice('--view='.length) } : undefined)
   return window
 }
 

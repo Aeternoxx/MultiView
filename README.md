@@ -1,6 +1,6 @@
 # MultiView
 
-**MultiView shows your friends' OBS streams in floating windows over your game.** Connect to the streams they share through a WHEP-compatible server such as MediaMTX, detach each into its own window, and watch everyone's point of view while you play. A Windows app built with Electron, React and TypeScript.
+**MultiView shows your friends' OBS streams in floating windows over your game.** Connect to the streams they share through a WHEP-compatible server such as MediaMTX, detach each into its own window, and watch everyone's point of view while you play. A Windows and Linux app built with Electron, React and TypeScript.
 
 > **Note:** Some games running in exclusive fullscreen appear above floating windows — a Windows limitation no application can work around. Borderless fullscreen is recommended; some anti-cheat protected games (Valorant/Vanguard for instance) block third-party overlays by design.
 
@@ -12,8 +12,9 @@
 - **Audio and statistics** — adjust, mute or solo each stream; watch bitrate, FPS, resolution, jitter and dropped frames.
 - **Automatic recovery** — dropped streams retry for up to 5 minutes (network drop, OBS restart), then go back to the stopped state.
 - **Library** — add, rename, remove and drag-reorder streams; select all, refresh availability, import and export.
-- **Broadcast your game** — import your OBS Studio profile, scene collection and scene, and publish via WHIP from any main tab.
+- **Broadcast your game** — publish via WHIP from any main tab, using your OBS Studio profile, collection and scene on Windows, or GPU Screen Recorder on Linux.
 - **Built-in updates** — new releases download in the background and install only when you say so.
+- **Linux support** — AppImage and `.deb` packages, GSR-based streaming, HEVC decoding over VA-API and a KWin-aware click-through overlay.
 
 ![MultiView — the Live grid: several friends' streams playing side by side](screenshots/multiview-live.png)
 
@@ -21,9 +22,13 @@
 
 ## 📥 Download
 
-**[Download the latest release](https://github.com/Aeternoxx/MultiView/releases/latest)** — `MultiView-<version>-setup.exe` installs for your user only, with no administrator rights. Later versions then arrive on their own: downloaded in the background, installed on one click on the update pill.
+**[Download the latest release](https://github.com/Aeternoxx/MultiView/releases/latest)** — `MultiView-<version>-setup.exe` installs for your user only, with no administrator rights. Later versions then arrive on their own: downloaded in the background, installed on one click on the update pill. On Linux the same release carries an **AppImage** and a **`.deb`** (amd64), built by the `linux` CI job.
 
 A [product page](https://aeternoxx.github.io/Multiview/) presents the same content in a browsable form; it reads the newest release from GitHub, so it stays current on its own.
+
+## 🐧 Linux version
+
+MultiView supports AppImage and Debian packages on Linux x64, with GPU Screen Recorder for WHIP publishing and KDE Wayland integration. See the [Linux guide](README-LINUX.md) for requirements, configuration and limitations.
 
 ## 🚀 Getting started
 
@@ -46,7 +51,7 @@ MultiView already asks for the smallest possible playout buffer and only raises 
 
 ## 🛠️ Development
 
-Requirements: Windows, [Node.js (LTS)](https://nodejs.org/), npm and [Rust](https://rustup.rs/) to build the MiniOBS worker. Broadcasting requires OBS Studio 33 x64 installed locally.
+Requirements: Windows or Linux, [Node.js (LTS)](https://nodejs.org/) and npm. Windows additionally requires [Rust](https://rustup.rs/) to build MiniOBS and OBS Studio 33 x64 for broadcasting. Linux broadcasting requires GPU Screen Recorder with WHIP support.
 
 ```bash
 git clone https://github.com/Aeternoxx/MultiView.git
@@ -64,6 +69,7 @@ npm run dev
 | `npm run lint`         | Run ESLint                            |
 | `npm run format:check` | Check formatting with Prettier        |
 | `npm run build:win`    | Build the Windows installer           |
+| `npm run build:linux`  | Build AppImage and Debian package     |
 
 ### Releasing
 
@@ -76,9 +82,9 @@ npm run dev
    git push origin v<version>
    ```
 
-The tag runs the Release workflow. A stable version such as `v1.4.0` is published with `latest.yml`. A numbered beta such as `v1.4.0-beta.1` is published from the branch under test as a GitHub pre-release with `beta.yml`. Push that branch and its tag to publish the beta. The workflow retains the three most recent releases of each channel.
+The tag runs the Release workflow. A stable version such as `v1.4.0` is published with `latest.yml`. A numbered beta such as `v1.4.0-beta.1` is published from the branch under test as a GitHub pre-release with `beta.yml`. Push that branch and its tag to publish the beta. Both platform builds must succeed before the release is published. A version ending in `-testing` produces downloadable CI artifacts without joining the stable or beta update channel. The workflow retains the three most recent releases of each channel.
 
-Installed Windows copies check for updates at startup and every six hours. Stable is the default channel. Testers can opt into beta under Settings → Updates and switch back to stable there, including a return to an earlier stable release when needed. A ready installer always requires a click to install.
+Installed Windows and Linux copies check for updates at startup and every six hours. Stable is the default channel. Testers can opt into beta under Settings → Updates and switch back to stable there, including a return to an earlier stable release when needed. A ready installer always requires a click to install.
 
 The [product page](https://aeternoxx.github.io/Multiview/) needs no action here: it reads version, installer and download link from the GitHub API. Only push the `gh-pages` branch when the page itself changes — it is an orphan branch, unrelated to `main`.
 
@@ -88,7 +94,7 @@ Stream sources and the STUN/TURN settings you fill in stay in local storage on y
 
 ## 🤝 Contributing & ☕ Support
 
-Bug reports and suggestions are welcome — include your MultiView and Windows versions, reproduction steps and useful logs, with private URLs stripped. If MultiView pleases you, **[support it on Ko-fi](https://ko-fi.com/aeternoxx)**.
+Bug reports and suggestions are welcome — include your MultiView and operating system versions, reproduction steps and useful logs, with private URLs stripped. If MultiView pleases you, **[support it on Ko-fi](https://ko-fi.com/aeternoxx)**.
 
 ## 📄 License
 
@@ -100,7 +106,7 @@ Copyright © 2026 Aeternoxx.
 
 # MultiView (Français)
 
-**MultiView affiche les flux OBS de tes amis dans des fenêtres flottantes par-dessus ton jeu.** Connecte-toi aux flux qu'ils diffusent via un serveur compatible WHEP, comme MediaMTX, détache chacun dans sa fenêtre et regarde tous les points de vue pendant que tu joues. Une application Windows développée avec Electron, React et TypeScript.
+**MultiView affiche les flux OBS de tes amis dans des fenêtres flottantes par-dessus ton jeu.** Connecte-toi aux flux qu'ils diffusent via un serveur compatible WHEP, comme MediaMTX, détache chacun dans sa fenêtre et regarde tous les points de vue pendant que tu joues. Une application Windows et Linux développée avec Electron, React et TypeScript.
 
 > **À noter :** Certains jeux en plein écran exclusif passent devant les fenêtres flottantes — une limite de Windows qu'aucune application ne peut contourner. Le plein écran sans bordure est recommandé ; certains jeux protégés par un anti-cheat (Valorant/Vanguard par exemple) bloquent aussi les overlays tiers par conception.
 
@@ -112,7 +118,7 @@ Copyright © 2026 Aeternoxx.
 - **Audio et statistiques** — règle, coupe ou mets en solo chaque flux ; débit, images/s, résolution, gigue et images perdues en direct.
 - **Reconnexion automatique** — un flux coupé se reconnecte pendant jusqu'à 5 minutes (coupure réseau, redémarrage d'OBS), puis repasse à l'état arrêté.
 - **Bibliothèque** — ajoute, renomme, supprime et réordonne tes flux par glisser-déposer ; tout cocher, actualiser la disponibilité, importer et exporter.
-- **Diffusion de ton jeu** — importe le profil, la collection et la scène OBS Studio, puis diffuse via WHIP depuis n'importe quel onglet principal.
+- **Diffusion de ton jeu** — diffuse via WHIP depuis chaque onglet principal, avec MiniOBS sous Windows ou GPU Screen Recorder sous Linux.
 - **Mises à jour intégrées** — les nouvelles versions se téléchargent en arrière-plan et ne s'installent que sur ton feu vert.
 
 ![MultiView — la grille Live : plusieurs flux d'amis en lecture côte à côte](screenshots/multiview-live.png)
@@ -122,6 +128,8 @@ Copyright © 2026 Aeternoxx.
 ## 📥 Téléchargement
 
 **[Télécharger la dernière version](https://github.com/Aeternoxx/MultiView/releases/latest)** — `MultiView-<version>-setup.exe` s'installe pour ton utilisateur uniquement, sans droits administrateur. Les versions suivantes arrivent ensuite toutes seules : téléchargées en arrière-plan, installées en un clic sur la pastille de mise à jour.
+
+Sous Linux, les versions sont disponibles en AppImage et en paquet Debian (amd64). Consulte le [guide Linux](README-LINUX.md) pour les prérequis et les réglages de diffusion.
 
 Une [page produit](https://aeternoxx.github.io/Multiview/) reprend le même contenu sous une forme consultable ; elle lit la dernière version sur GitHub, donc elle reste à jour toute seule.
 
@@ -146,7 +154,7 @@ MultiView demande déjà le plus petit tampon de lecture possible et ne l'augmen
 
 ## 🛠️ Développement
 
-Prérequis : Windows, [Node.js (LTS)](https://nodejs.org/), npm et [Rust](https://rustup.rs/) pour compiler le moteur MiniOBS. La diffusion nécessite OBS Studio 33 x64 installé localement.
+Prérequis : Windows ou Linux, [Node.js (LTS)](https://nodejs.org/) et npm. Sous Windows, [Rust](https://rustup.rs/) compile MiniOBS et OBS Studio 33 x64 permet de diffuser. Sous Linux, la diffusion utilise GPU Screen Recorder compatible WHIP.
 
 ```bash
 git clone https://github.com/Aeternoxx/MultiView.git
@@ -164,6 +172,7 @@ npm run dev
 | `npm run lint`         | Lance ESLint                                         |
 | `npm run format:check` | Vérifie le formatage avec Prettier                   |
 | `npm run build:win`    | Génère l'installeur Windows                          |
+| `npm run build:linux`  | Génère AppImage et le paquet Debian                  |
 
 ### Publier une version
 
@@ -178,7 +187,7 @@ npm run dev
 
 Le tag déclenche le workflow Release. Une version stable comme `v1.4.0` est publiée avec `latest.yml`. Une bêta numérotée comme `v1.4.0-beta.1` est publiée depuis la branche en cours de test comme préversion GitHub avec `beta.yml`. Pousse cette branche et son tag pour publier la bêta. Le workflow conserve les trois dernières releases de chaque canal.
 
-Les copies Windows installées vérifient les mises à jour au démarrage puis toutes les six heures. Le canal stable est sélectionné par défaut. Les testeurs peuvent activer le canal bêta dans Paramètres → Mises à jour et revenir au stable, y compris à une version stable antérieure si nécessaire. L'installation nécessite toujours un clic.
+Les copies Windows et Linux installées vérifient les mises à jour au démarrage puis toutes les six heures. Le canal stable est sélectionné par défaut. Les testeurs peuvent activer le canal bêta dans Paramètres → Mises à jour et revenir au stable, y compris à une version stable antérieure si nécessaire. L'installation nécessite toujours un clic.
 
 La [page produit](https://aeternoxx.github.io/Multiview/) n'a rien à faire ici : elle lit la version, l'installeur et le lien de téléchargement dans l'API GitHub. Ne pousse la branche `gh-pages` que quand la page elle-même change — c'est une branche isolée, sans lien avec `main`.
 
@@ -188,7 +197,7 @@ Les sources de flux et les réglages STUN/TURN restent dans le stockage local de
 
 ## 🤝 Contributions & ☕ Soutien
 
-Les signalements de bugs et suggestions sont les bienvenus — indique tes versions de MultiView et de Windows, les étapes de reproduction et les journaux utiles, sans URL privée. Si MultiView te plaît, **[soutiens-le sur Ko-fi](https://ko-fi.com/aeternoxx)**.
+Les signalements de bugs et suggestions sont les bienvenus — indique tes versions de MultiView et du système, les étapes de reproduction et les journaux utiles, sans URL privée. Si MultiView te plaît, **[soutiens-le sur Ko-fi](https://ko-fi.com/aeternoxx)**.
 
 ## 📄 Licence
 

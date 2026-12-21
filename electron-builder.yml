@@ -8,17 +8,11 @@ publish:
 directories:
   buildResources: build
 files:
-  - '!**/.vscode/*'
-  - '!src/*'
-  - '!native/**'
-  - '!scripts/**'
-  # Release notes belong on the release page, not inside the packaged app.
-  - '!docs/**'
-  - '!electron.vite.config.{js,ts,mjs,cjs}'
-  - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,CHANGELOG.md,README.md}'
-  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
-  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
-  - '!{vitest.config.mts,package-lock.json}'
+  # Include only compiled runtime code and assets. Production dependencies
+  # and package metadata are added by electron-builder automatically.
+  - out/**
+  - resources/**
+  - package.json
 asarUnpack:
   - resources/**
 win:
@@ -61,6 +55,9 @@ linux:
     - deb
   maintainer: Aeternoxx
   category: AudioVideo
+  # Derives the .desktop filename from desktopName so desktop environments
+  # link the app's windows to its launcher entry.
+  syncDesktopName: true
 appImage:
   artifactName: ${name}-${version}.${ext}
 npmRebuild: false

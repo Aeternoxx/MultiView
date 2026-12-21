@@ -16,10 +16,11 @@ const GITHUB_REPO = 'Multiview'
 const RECHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 
 /**
- * Only the packaged Windows build can update itself using the NSIS installer.
+ * Packaged builds can update themselves: the NSIS installer on Windows and
+ * the AppImage on Linux, which electron-updater replaces in place.
  */
 export function isAutoUpdateSupported(): boolean {
-  return app.isPackaged && process.platform === 'win32'
+  return app.isPackaged && (process.platform === 'win32' || process.platform === 'linux')
 }
 
 let state: UpdateState = { ...IDLE_UPDATE_STATE }

@@ -1,4 +1,5 @@
 import { WhepSession } from './whep'
+import { probeWhepSignaling } from '@shared/whepProbe'
 
 const PROBE_TIMEOUT_MS = 10_000
 const CACHE_TTL_MS = 20_000
@@ -18,6 +19,10 @@ function generationOf(url: string): number {
  * response only proves that a web server exists, not that a stream is live.
  */
 export async function probeStream(url: string, iceServers: RTCIceServer[]): Promise<boolean> {
+  // Linux builds may not decode HEVC even when the server is publishing it.
+  if (typeof navigator !== 'undefined' && /Linux/i.test(navigator.userAgent)) {
+    return probeWhepSignaling(url)
+  }
   const video = document.createElement('video')
   video.muted = true
   video.autoplay = true
