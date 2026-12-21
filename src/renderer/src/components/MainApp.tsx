@@ -80,7 +80,10 @@ export function MainApp(): React.JSX.Element {
   const [runningIds, setRunningIds] = useState<string[]>([])
   const [detachedIds, setDetachedIds] = useState<string[]>([])
   const [aspectRatios, setAspectRatios] = useState<Record<string, number>>({})
-  const [view, setView] = useState<View>('library')
+  const [view, setView] = useState<View>(() => {
+    const requested = new URLSearchParams(window.location.search).get('view')
+    return requested === 'live' || requested === 'broadcast' ? requested : 'library'
+  })
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [streamDialog, setStreamDialog] = useState<StreamDialogState | null>(null)
   const [pendingRemoval, setPendingRemoval] = useState<Stream | null>(null)

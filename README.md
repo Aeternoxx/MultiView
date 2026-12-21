@@ -30,6 +30,10 @@ A [product page](https://aeternoxx.github.io/Multiview/) presents the same conte
 
 This branch adapts MultiView for Linux: the release carries an **AppImage** and a **`.deb`** (amd64), and the desktop-specific pieces are rewritten for Wayland/KWin.
 
+![MultiView on Linux — the library with five configured streams](screenshots/multiview-linux-bibli.png)
+
+![MultiView on Linux — the Broadcast card driving GPU Screen Recorder](screenshots/multiview-linux-diffusion.png)
+
 ### Streaming via GSR (GPU Screen Recorder)
 
 On Linux the **Broadcast** tab no longer drives OBS: it drives [GPU Screen Recorder](https://github.com/germanovg/gpu-screen-recorder) in **portal mode** and publishes over **WHIP**.

@@ -326,7 +326,9 @@ export function createMainWindow(): BrowserWindow {
     }
   })
 
-  loadRenderer(window)
+  // --view= allows launching straight on a tab (used for screenshots).
+  const viewArg = process.argv.find((arg) => arg.startsWith('--view='))
+  loadRenderer(window, viewArg ? { view: viewArg.slice('--view='.length) } : undefined)
   return window
 }
 
