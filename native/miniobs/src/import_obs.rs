@@ -304,10 +304,11 @@ fn import_capture(config: &mut Value, collection: &Value) -> Result<()> {
         .as_object()
         .context("Paramètres de capture OBS absents")?;
     capture.as_object_mut().unwrap().extend(settings.clone());
-    if capture["capture_mode"] != "window" || capture["window"].as_str().unwrap_or("").is_empty() {
-        bail!(
-            "La capture de jeu active doit utiliser le mode « Capturer une fenêtre spécifique »."
-        );
+    if !matches!(
+        capture["capture_mode"].as_str(),
+        Some("window" | "any_fullscreen")
+    ) {
+        bail!("La capture de jeu active doit utiliser le mode plein écran ou fenêtre spécifique.");
     }
     config["capture"] = capture;
     config["audio"]["source_mix"]["capture"] = source_mix(source);

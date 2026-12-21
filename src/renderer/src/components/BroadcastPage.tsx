@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { BroadcastCommand, BroadcastPaths, BroadcastState } from '@shared/types'
+import type { BroadcastCommand, BroadcastPaths, BroadcastState, CaptureMode } from '@shared/types'
 import { BroadcastPreview } from './BroadcastPreview'
 import { useI18n, type TranslationKey } from '../i18n'
 import { Icon } from './Icon'
@@ -74,8 +74,10 @@ export function BroadcastPage({
     (paths.obsConfig !== state.paths.obsConfig || paths.obsInstall !== state.paths.obsInstall)
   const canStart =
     state?.configured &&
-    state.selected &&
-    state.windows.some((candidate) => candidate.value === state.selected)
+    (state.captureMode === 'any_fullscreen' ||
+      (state.captureMode === 'window' &&
+        state.selected &&
+        state.windows.some((candidate) => candidate.value === state.selected)))
   const profile =
     [profileChoice, state?.profile, state?.activeProfile].find((id) =>
       state?.profiles.some((item) => item.id === id)
@@ -266,6 +268,19 @@ export function BroadcastPage({
 
           <section className="broadcast-card">
             <h3>{t('broadcast.capture')}</h3>
+            <label className="modal-field">
+              <span>{t('broadcast.captureMode')}</span>
+              <select
+                value={state.captureMode ?? 'window'}
+                disabled={active || busy || !state.configured || !!pathsChanged}
+                onChange={(event) =>
+                  void run({ type: 'mode', mode: event.target.value as CaptureMode })
+                }
+              >
+                <option value="any_fullscreen">{t('broadcast.captureFullscreen')}</option>
+                <option value="window">{t('broadcast.captureSpecificWindow')}</option>
+              </select>
+            </label>
             <div className="modal-field">
               <label htmlFor="broadcast-window">
                 <span>{t('broadcast.window')}</span>
@@ -275,7 +290,12 @@ export function BroadcastPage({
                   id="broadcast-window"
                   value={state.selected || ''}
                   disabled={
-                    active || busy || !state.configured || !state.windows.length || !!pathsChanged
+                    active ||
+                    busy ||
+                    !state.configured ||
+                    state.captureMode !== 'window' ||
+                    !state.windows.length ||
+                    !!pathsChanged
                   }
                   onChange={(event) => void run({ type: 'select', window: event.target.value })}
                 >
@@ -299,6 +319,9 @@ export function BroadcastPage({
                 </button>
               </div>
             </div>
+            {state.captureMode === 'any_fullscreen' && (
+              <p className="modal-hint">{t('broadcast.fullscreenHint')}</p>
+            )}
             <button
               type="button"
               className={active ? 'secondary-button danger' : 'primary-button'}

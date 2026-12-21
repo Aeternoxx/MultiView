@@ -4,7 +4,7 @@ mod obs;
 use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use miniobs::{
-    config::{lock_config, read_json, save_window, Config},
+    config::{lock_config, read_json, save_capture_setting, Config},
     import_obs,
 };
 use obs::{find_window, CaptureWindow, Engine};
@@ -31,6 +31,7 @@ struct Request {
     profile: Option<String>,
     collection: Option<String>,
     enabled: Option<bool>,
+    mode: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -40,6 +41,7 @@ struct Snapshot {
     phase: &'static str,
     windows: Vec<CaptureWindow>,
     selected: Option<String>,
+    capture_mode: Option<&'static str>,
     error: Option<String>,
     warning: Option<String>,
     obs_version: Option<String>,
@@ -79,6 +81,7 @@ impl Session {
                 phase: "unconfigured",
                 windows: Vec::new(),
                 selected: None,
+                capture_mode: None,
                 error: None,
                 warning: None,
                 obs_version: None,
@@ -124,6 +127,7 @@ impl Session {
             (!text.is_empty()).then_some(text)
         });
         self.state.configured = true;
+        self.state.capture_mode = Some(config.capture_mode());
         self.state.phase = "ready";
         self.config = Some(config);
         self.raw = raw;
@@ -185,7 +189,11 @@ impl Session {
         }
         self.ensure_engine()?;
         let config = self.config.as_ref().unwrap();
-        let windows = self.engine.as_ref().unwrap().windows()?;
+        let windows = if config.capture_mode() == "window" {
+            self.engine.as_ref().unwrap().windows()?
+        } else {
+            Vec::new()
+        };
         let saved = self.state.selected.as_deref().unwrap_or(config.window());
         let selected = find_window(
             &windows,
@@ -208,11 +216,14 @@ impl Session {
         if self.active() {
             bail!("Arrêtez la diffusion avant de changer de capture.");
         }
+        if self.state.capture_mode != Some("window") {
+            bail!("Sélectionnez le mode fenêtre spécifique.");
+        }
         self.refresh()?;
         if !self.state.windows.iter().any(|w| w.value == value) {
             bail!("La fenêtre sélectionnée n'est plus disponible.");
         }
-        save_window(&self.path, &mut self.raw, value)?;
+        save_capture_setting(&self.path, &mut self.raw, "window", value)?;
         self.config.as_mut().unwrap().capture["window"] = json!(value);
         self.state.selected = Some(value.to_owned());
         self.state.error = None;
@@ -223,22 +234,57 @@ impl Session {
         Ok(())
     }
 
+    fn set_mode(&mut self, mode: &str) -> Result<()> {
+        if self.active() {
+            bail!("Arrêtez la diffusion avant de changer de mode de capture.");
+        }
+        if !matches!(mode, "window" | "any_fullscreen") {
+            bail!("Mode de capture non pris en charge.");
+        }
+        let config = self
+            .config
+            .as_mut()
+            .context("Importez la configuration OBS.")?;
+        if config.capture_mode() == mode {
+            return self.refresh();
+        }
+        save_capture_setting(&self.path, &mut self.raw, "capture_mode", mode)?;
+        config.capture["capture_mode"] = json!(mode);
+        self.state.capture_mode = Some(config.capture_mode());
+        self.state.selected = None;
+        if self.preview_requested {
+            if let Some(engine) = self.engine.as_mut() {
+                engine.clear();
+            }
+        }
+        self.refresh()
+    }
+
+    fn capture_window(&self) -> Option<&str> {
+        match self.state.capture_mode {
+            Some("any_fullscreen") => Some(""),
+            Some("window") => self.state.selected.as_deref(),
+            _ => None,
+        }
+    }
+
     fn start(&mut self) -> Result<()> {
         if self.active() {
             return Ok(());
         }
         self.refresh()?;
         let selected = self
-            .state
-            .selected
-            .clone()
-            .context("Choisissez une fenêtre disponible.")?;
+            .capture_window()
+            .context("Choisissez une fenêtre disponible.")?
+            .to_owned();
         let config = self
             .config
             .as_mut()
             .context("Importez la configuration OBS.")?;
-        save_window(&self.path, &mut self.raw, &selected)?;
-        config.capture["window"] = json!(selected);
+        if config.capture_mode() == "window" {
+            save_capture_setting(&self.path, &mut self.raw, "window", &selected)?;
+            config.capture["window"] = json!(selected);
+        }
         self.state.warning = None;
         if config.audio.disable_windows_ducking {
             match audio::Ducking::disable() {
@@ -329,7 +375,7 @@ impl Session {
         if !self.preview_requested {
             return Ok(());
         }
-        let Some(window) = self.state.selected.clone() else {
+        let Some(window) = self.capture_window().map(str::to_owned) else {
             return Ok(());
         };
         let active = self.active();
@@ -475,6 +521,7 @@ fn run() -> Result<()> {
                     "refresh" => session.refresh(),
                     "choices" => session.refresh_choices(),
                     "select" => session.select(request.window.as_deref().unwrap_or("")),
+                    "mode" => session.set_mode(request.mode.as_deref().unwrap_or("")),
                     "start" => session.start(),
                     "check" => session.check(),
                     "stop" => {

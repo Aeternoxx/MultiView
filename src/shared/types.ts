@@ -61,6 +61,7 @@ export type BroadcastPaths = {
 }
 
 export type CaptureWindow = { label: string; value: string }
+export type CaptureMode = 'window' | 'any_fullscreen'
 
 export type BroadcastPhase =
   | 'unconfigured'
@@ -80,6 +81,7 @@ export type BroadcastState = {
   phase: BroadcastPhase
   windows: CaptureWindow[]
   selected: string | null
+  captureMode: CaptureMode | null
   error: string | null
   warning: string | null
   obsVersion: string | null
@@ -97,6 +99,7 @@ export type BroadcastCommand =
   | { type: 'import'; profile?: string; collection?: string }
   | { type: 'preview'; enabled: boolean }
   | { type: 'select'; window: string }
+  | { type: 'mode'; mode: CaptureMode }
   | { type: 'paths'; paths: BroadcastPaths }
 
 export const STREAM_NAME_MAX_LENGTH = 80

@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BroadcastController } from './broadcast'
+import type { CaptureMode } from '../shared/types'
 
 const mock = vi.hoisted(() => ({
   getPath: vi.fn(),
@@ -27,6 +28,7 @@ let controller: BroadcastController
 let configured: boolean
 let rejectImport: boolean
 let commands: string[]
+let captureMode: CaptureMode
 
 class FakeWorker extends EventEmitter {
   stdout = new PassThrough()
@@ -44,11 +46,17 @@ class FakeWorker extends EventEmitter {
       }
       if (request.command === 'start') this.phase = 'live'
       if (request.command === 'stop') this.phase = 'ready'
+      if (request.command === 'mode') {
+        if (this.phase === 'live') error = 'Stop broadcasting first'
+        else captureMode = request.mode
+      }
+      const needsWindow = configured && captureMode === 'window'
       const state = {
         configured,
         phase: this.phase,
-        windows: configured ? [{ label: 'Game', value: 'Game:Class:game.exe' }] : [],
-        selected: configured ? 'Game:Class:game.exe' : null,
+        windows: needsWindow ? [{ label: 'Game', value: 'Game:Class:game.exe' }] : [],
+        selected: needsWindow ? 'Game:Class:game.exe' : null,
+        captureMode: configured ? captureMode : null,
         error,
         warning: null,
         obsVersion: '33.0.1',
@@ -91,6 +99,7 @@ beforeEach(() => {
   configured = false
   rejectImport = false
   commands = []
+  captureMode = 'window'
   root = mkdtempSync(join(tmpdir(), 'multiview-broadcast-'))
   const native = join(root, 'native', 'miniobs', 'target', 'release')
   mkdirSync(native, { recursive: true })
@@ -128,6 +137,22 @@ describe('broadcast controller', () => {
     await controller.command({ type: 'start' })
     expect(await controller.command({ type: 'import' })).toMatchObject({ phase: 'live' })
     expect(commands).toEqual(['start', 'import', 'shutdown', 'refresh', 'start'])
+  })
+
+  it('switches capture mode and resumes fullscreen broadcasting without a selected window', async () => {
+    configured = true
+    await controller.command({ type: 'refresh' })
+    expect(await controller.command({ type: 'mode', mode: 'any_fullscreen' })).toMatchObject({
+      captureMode: 'any_fullscreen',
+      selected: null,
+      windows: []
+    })
+    await controller.command({ type: 'start' })
+    expect(await controller.command({ type: 'import' })).toMatchObject({
+      captureMode: 'any_fullscreen',
+      phase: 'live'
+    })
+    expect(commands).toEqual(['refresh', 'mode', 'start', 'import', 'shutdown', 'refresh', 'start'])
   })
 
   it('keeps the existing broadcast running when the import is rejected', async () => {

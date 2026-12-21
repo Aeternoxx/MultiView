@@ -4,11 +4,17 @@ import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, normalize } from 'node:path'
 import { createInterface } from 'node:readline'
-import type { BroadcastCommand, BroadcastPaths, BroadcastState } from '../shared/types'
+import type { BroadcastCommand, BroadcastPaths, BroadcastState, CaptureMode } from '../shared/types'
 
 type NativeState = Omit<BroadcastState, 'supported' | 'paths' | 'busy' | 'whepUrl'>
 type NativeReply = { state: NativeState; error: string | null }
-type NativeArgs = { window?: string; profile?: string; collection?: string; enabled?: boolean }
+type NativeArgs = {
+  window?: string
+  profile?: string
+  collection?: string
+  enabled?: boolean
+  mode?: CaptureMode
+}
 
 const PREFIX = 'MINIOBS_JSON '
 const ACTIVE_PHASES: BroadcastState['phase'][] = [
@@ -24,6 +30,7 @@ const EMPTY_STATE: NativeState = {
   phase: 'unconfigured',
   windows: [],
   selected: null,
+  captureMode: null,
   error: null,
   warning: null,
   obsVersion: null,
@@ -294,7 +301,8 @@ export class BroadcastController {
     this.update(EMPTY_STATE)
     try {
       await this.request('refresh')
-      if (resume && this.state.selected) await this.request('start')
+      if (resume && (this.state.captureMode === 'any_fullscreen' || this.state.selected))
+        await this.request('start')
       if (this.previewEnabled) await this.request('preview', { enabled: true })
     } catch (error) {
       // If the newly imported configuration cannot initialize OBS, restore
@@ -306,7 +314,8 @@ export class BroadcastController {
         await writeFile(temporary, backup)
         await rename(temporary, this.configFile)
         await this.request('refresh')
-        if (resume && this.state.selected) await this.request('start')
+        if (resume && (this.state.captureMode === 'any_fullscreen' || this.state.selected))
+          await this.request('start')
         if (this.previewEnabled) await this.request('preview', { enabled: true })
       }
       throw error
@@ -350,6 +359,10 @@ export class BroadcastController {
             break
           case 'select':
             await this.request('select', { window: command.window })
+            break
+          case 'mode':
+            if (!this.isActive()) this.broadcastPreview(null)
+            await this.request('mode', { mode: command.mode })
             break
           case 'preview':
             this.previewEnabled = command.enabled

@@ -1,4 +1,7 @@
-use miniobs::{config::Config, import_obs};
+use miniobs::{
+    config::{read_json, save_capture_setting, Config},
+    import_obs,
+};
 use serde_json::json;
 use std::{
     fs,
@@ -66,9 +69,51 @@ fn imports_a_clean_config_from_a_custom_obs_folder() {
     config.validate().unwrap();
     assert_eq!(config.obs_path, PathBuf::from("C:/Custom/OBS"));
     assert_eq!(config.window(), "Game:Class:game.exe");
+    assert_eq!(config.capture_mode(), "window");
     assert_eq!(config.video.output_width, 1280);
     assert_eq!(imported.profile, "Test");
     assert_eq!(imported.collection, "Game.json");
+}
+
+#[test]
+fn imports_the_default_fullscreen_capture_without_a_window() {
+    let fixture = Fixture::new();
+    let scene_path = fixture.0.join("basic/scenes/Game.json");
+    let mut scene = read_json(&scene_path).unwrap();
+    scene["sources"][1]["settings"] = json!({"capture_audio": true});
+    fs::write(&scene_path, serde_json::to_vec(&scene).unwrap()).unwrap();
+
+    let imported = import_obs::import(
+        &fixture.0,
+        json!({"obs_path": "C:/Custom/OBS", "video": {"framing": "fill"}}),
+    )
+    .unwrap();
+    let config: Config = serde_json::from_value(imported.config).unwrap();
+    config.validate().unwrap();
+    assert_eq!(config.capture_mode(), "any_fullscreen");
+    assert_eq!(config.window(), "");
+    assert_eq!(config.capture["capture_audio"], true);
+}
+
+#[test]
+fn saves_the_capture_mode_without_losing_the_selected_window() {
+    let fixture = Fixture::new();
+    let mut raw = import_obs::import(
+        &fixture.0,
+        json!({"obs_path": "C:/Custom/OBS", "video": {"framing": "fill"}}),
+    )
+    .unwrap()
+    .config;
+    let path = fixture.0.join("config.json");
+    fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+
+    for mode in ["any_fullscreen", "window"] {
+        save_capture_setting(&path, &mut raw, "capture_mode", mode).unwrap();
+        let (config, persisted) = Config::load(&path).unwrap();
+        assert_eq!(config.capture_mode(), mode);
+        assert_eq!(config.window(), "Game:Class:game.exe");
+        assert_eq!(raw, persisted);
+    }
 }
 
 #[test]
