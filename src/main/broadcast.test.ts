@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BroadcastController } from './broadcast'
+import type { CaptureMode } from '../shared/types'
 
 const mock = vi.hoisted(() => ({
   getPath: vi.fn(),
@@ -27,6 +28,9 @@ let controller: BroadcastController
 let configured: boolean
 let rejectImport: boolean
 let commands: string[]
+let captureMode: CaptureMode
+let captureOverride: boolean
+let importedScene: string
 
 class FakeWorker extends EventEmitter {
   stdout = new PassThrough()
@@ -40,20 +44,40 @@ class FakeWorker extends EventEmitter {
       let error: string | null = null
       if (request.command === 'import') {
         if (rejectImport) error = 'Invalid OBS configuration'
-        else configured = true
+        else {
+          configured = true
+          importedScene = request.scene ?? 'active-scene'
+        }
       }
       if (request.command === 'start') this.phase = 'live'
       if (request.command === 'stop') this.phase = 'ready'
+      if (request.command === 'mode') {
+        if (this.phase === 'live') error = 'Stop broadcasting first'
+        else if (!captureOverride) error = 'Capture override disabled'
+        else captureMode = request.mode
+      }
+      if (request.command === 'override') {
+        if (this.phase === 'live') error = 'Stop broadcasting first'
+        else {
+          captureOverride = request.enabled
+          if (!captureOverride) captureMode = 'window'
+        }
+      }
+      const needsWindow = configured && captureMode === 'window'
       const state = {
         configured,
         phase: this.phase,
-        windows: configured ? [{ label: 'Game', value: 'Game:Class:game.exe' }] : [],
-        selected: configured ? 'Game:Class:game.exe' : null,
+        windows: needsWindow ? [{ label: 'Game', value: 'Game:Class:game.exe' }] : [],
+        selected: needsWindow ? 'Game:Class:game.exe' : null,
+        captureMode: configured ? captureMode : null,
+        captureOverride,
         error,
         warning: null,
         obsVersion: '33.0.1',
         profile: configured ? 'Test' : null,
-        collection: configured ? 'Game' : null
+        collection: configured ? 'Game' : null,
+        scene: configured ? importedScene : null,
+        sceneName: configured ? importedScene : null
       }
       this.stdout.write(
         'MINIOBS_JSON ' +
@@ -91,6 +115,9 @@ beforeEach(() => {
   configured = false
   rejectImport = false
   commands = []
+  captureMode = 'window'
+  captureOverride = false
+  importedScene = 'active-scene'
   root = mkdtempSync(join(tmpdir(), 'multiview-broadcast-'))
   const native = join(root, 'native', 'miniobs', 'target', 'release')
   mkdirSync(native, { recursive: true })
@@ -119,8 +146,18 @@ describe('broadcast controller', () => {
 
   it('imports then restarts the worker, with playback stopped', async () => {
     const result = await controller.command({ type: 'import' })
-    expect(result).toMatchObject({ configured: true, phase: 'ready' })
+    expect(result).toMatchObject({ configured: true, phase: 'ready', captureOverride: false })
     expect(commands).toEqual(['import', 'shutdown', 'refresh'])
+  })
+
+  it('passes the explicitly selected scene to the native importer', async () => {
+    const result = await controller.command({
+      type: 'import',
+      profile: 'Test',
+      collection: 'Game.json',
+      scene: 'other-scene'
+    })
+    expect(result).toMatchObject({ configured: true, scene: 'other-scene' })
   })
 
   it('resumes a running broadcast after a successful import and worker restart', async () => {
@@ -128,6 +165,46 @@ describe('broadcast controller', () => {
     await controller.command({ type: 'start' })
     expect(await controller.command({ type: 'import' })).toMatchObject({ phase: 'live' })
     expect(commands).toEqual(['start', 'import', 'shutdown', 'refresh', 'start'])
+  })
+
+  it('switches capture mode and resumes fullscreen broadcasting without a selected window', async () => {
+    configured = true
+    await controller.command({ type: 'refresh' })
+    await controller.command({ type: 'override', enabled: true })
+    expect(await controller.command({ type: 'mode', mode: 'any_fullscreen' })).toMatchObject({
+      captureMode: 'any_fullscreen',
+      selected: null,
+      windows: []
+    })
+    await controller.command({ type: 'start' })
+    expect(await controller.command({ type: 'import' })).toMatchObject({
+      captureMode: 'any_fullscreen',
+      phase: 'live'
+    })
+    expect(commands).toEqual([
+      'refresh',
+      'override',
+      'mode',
+      'start',
+      'import',
+      'shutdown',
+      'refresh',
+      'start'
+    ])
+  })
+
+  it('disables the manual capture overrides and uses the imported mode again', async () => {
+    configured = true
+    await controller.command({ type: 'refresh' })
+    expect(await controller.command({ type: 'override', enabled: true })).toMatchObject({
+      captureOverride: true
+    })
+    await controller.command({ type: 'mode', mode: 'any_fullscreen' })
+    expect(await controller.command({ type: 'override', enabled: false })).toMatchObject({
+      captureOverride: false,
+      captureMode: 'window',
+      selected: 'Game:Class:game.exe'
+    })
   })
 
   it('keeps the existing broadcast running when the import is rejected', async () => {

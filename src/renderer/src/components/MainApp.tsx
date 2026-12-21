@@ -10,6 +10,7 @@ import {
 import type { AppState, AudioState, Stream } from '@shared/types'
 import { useI18n, type TranslationKey } from '../i18n'
 import { usePersistentState } from '../hooks/usePersistentState'
+import { useBroadcast } from '../hooks/useBroadcast'
 import { useUpdate } from '../hooks/useUpdate'
 import { newStreamId } from '../lib/id'
 import { getAvailability, setAvailability, subscribeAvailability } from '../lib/availability'
@@ -93,6 +94,7 @@ export function MainApp(): React.JSX.Element {
   const liveGridRef = useRef<HTMLDivElement>(null)
   const pendingFitRef = useRef(false)
   const update = useUpdate()
+  const broadcast = useBroadcast()
   const [updateNotice, setUpdateNotice] = useState('')
 
   const iceServers = useMemo(() => toIceServers(ice), [ice])
@@ -612,6 +614,7 @@ export function MainApp(): React.JSX.Element {
   return (
     <main className="app">
       <TopBar
+        broadcast={broadcast}
         onAddStream={() => setStreamDialog({ mode: 'add' })}
         onOpenSettings={() => {
           setNotice('')
@@ -873,7 +876,7 @@ export function MainApp(): React.JSX.Element {
         )}
       </section>
 
-      <BroadcastPage visible={view === 'broadcast'} iceServers={iceServers} />
+      <BroadcastPage visible={view === 'broadcast'} iceServers={iceServers} broadcast={broadcast} />
       <Footer version={appState.version} update={update} />
 
       <SettingsDialog

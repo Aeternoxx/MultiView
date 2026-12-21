@@ -12,7 +12,7 @@
 - **Audio and statistics** — adjust, mute or solo each stream; watch bitrate, FPS, resolution, jitter and dropped frames.
 - **Automatic recovery** — dropped streams retry for up to 5 minutes (network drop, OBS restart), then go back to the stopped state.
 - **Library** — add, rename, remove and drag-reorder streams; select all, refresh availability, import and export.
-- **Broadcast your game** — import your OBS Studio configuration, select a capture window and publish via WHIP from the Broadcast tab.
+- **Broadcast your game** — import your OBS Studio profile, scene collection and scene, and publish via WHIP from any main tab.
 - **Built-in updates** — new releases download in the background and install only when you say so.
 
 ![MultiView — the Live grid: several friends' streams playing side by side](screenshots/multiview-live.png)
@@ -33,7 +33,7 @@ A [product page](https://aeternoxx.github.io/Multiview/) presents the same conte
 
 ### Broadcast your own stream
 
-On Windows x64, install OBS Studio 33 and configure a WHIP profile and scene collection with one visible Game Capture source targeting a specific window. Open the **Broadcast** tab in MultiView, confirm the two OBS folders, select the profile and scene collection, import the configuration and select your game. Enable the optional local preview to check the capture before broadcasting, or switch to WHEP to monitor the stream received from the server. Both previews are muted by default. Switching to Live keeps the broadcast running. The imported profile and its credentials are stored in the user's MultiView data folder.
+On Windows x64, install OBS Studio 33 and configure a WHIP profile and a scene with one visible Game Capture source in fullscreen or specific-window mode. Open the **Broadcast** tab in MultiView, confirm the two OBS folders, select the profile, scene collection and scene, and import the configuration. Enable automatic import to apply subsequent selection changes or enable capture override to change the imported mode and window manually. Start or stop broadcasting in the top bar. Enable the optional local preview to check the capture before broadcasting, or switch to WHEP to monitor the stream received from the server. Both previews are muted by default. The imported profile and its credentials are stored in the user's MultiView data folder.
 
 ### Low latency tips
 
@@ -112,7 +112,7 @@ Copyright © 2026 Aeternoxx.
 - **Audio et statistiques** — règle, coupe ou mets en solo chaque flux ; débit, images/s, résolution, gigue et images perdues en direct.
 - **Reconnexion automatique** — un flux coupé se reconnecte pendant jusqu'à 5 minutes (coupure réseau, redémarrage d'OBS), puis repasse à l'état arrêté.
 - **Bibliothèque** — ajoute, renomme, supprime et réordonne tes flux par glisser-déposer ; tout cocher, actualiser la disponibilité, importer et exporter.
-- **Diffusion de ton jeu** — importe ta configuration OBS Studio, sélectionne une fenêtre de capture et diffuse via WHIP dans l'onglet Diffusion.
+- **Diffusion de ton jeu** — importe le profil, la collection et la scène OBS Studio, puis diffuse via WHIP depuis n'importe quel onglet principal.
 - **Mises à jour intégrées** — les nouvelles versions se téléchargent en arrière-plan et ne s'installent que sur ton feu vert.
 
 ![MultiView — la grille Live : plusieurs flux d'amis en lecture côte à côte](screenshots/multiview-live.png)
@@ -133,7 +133,7 @@ Une [page produit](https://aeternoxx.github.io/Multiview/) reprend le même cont
 
 ### Diffuser ton propre flux
 
-Sous Windows x64, installe OBS Studio 33 et configure un profil WHIP et une collection de scènes avec une source visible de capture de jeu ciblant une fenêtre spécifique. Ouvre l'onglet **Diffusion** de MultiView, vérifie les deux dossiers OBS, sélectionne le profil et la collection, importe la configuration et sélectionne ton jeu. Active l'aperçu local facultatif pour vérifier la capture avant de diffuser, ou passe au retour WHEP pour vérifier le flux reçu du serveur. Les deux aperçus sont muets par défaut. Tu peux ensuite passer dans Live tout en continuant de diffuser. Le profil importé et ses identifiants sont conservés dans le dossier utilisateur de MultiView.
+Sous Windows x64, installe OBS Studio 33 et configure un profil WHIP et une scène avec une source visible de capture de jeu en mode plein écran ou fenêtre spécifique. Ouvre l'onglet **Diffusion** de MultiView, vérifie les deux dossiers OBS, sélectionne le profil, la collection et la scène, puis importe la configuration. Active l'import automatique pour appliquer les changements de sélection ou la surcharge de capture pour modifier manuellement le mode et la fenêtre importés. Démarre ou arrête la diffusion depuis le bandeau supérieur. Active l'aperçu local facultatif pour vérifier la capture avant de diffuser, ou passe au retour WHEP pour vérifier le flux reçu du serveur. Les deux aperçus sont muets par défaut. Le profil importé et ses identifiants sont conservés dans le dossier utilisateur de MultiView.
 
 ### Conseils faible latence
 

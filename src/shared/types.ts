@@ -61,6 +61,9 @@ export type BroadcastPaths = {
 }
 
 export type CaptureWindow = { label: string; value: string }
+export type CaptureMode = 'window' | 'any_fullscreen'
+export type ObsChoice = { id: string; label: string }
+export type ObsCollection = ObsChoice & { scenes: ObsChoice[]; activeScene: string | null }
 
 export type BroadcastPhase =
   | 'unconfigured'
@@ -80,13 +83,17 @@ export type BroadcastState = {
   phase: BroadcastPhase
   windows: CaptureWindow[]
   selected: string | null
+  captureMode: CaptureMode | null
+  captureOverride: boolean
   error: string | null
   warning: string | null
   obsVersion: string | null
   profile: string | null
   collection: string | null
-  profiles: { id: string; label: string }[]
-  collections: { id: string; label: string }[]
+  scene: string | null
+  sceneName: string | null
+  profiles: ObsChoice[]
+  collections: ObsCollection[]
   activeProfile: string | null
   activeCollection: string | null
   whepUrl: string
@@ -94,9 +101,11 @@ export type BroadcastState = {
 
 export type BroadcastCommand =
   | { type: 'refresh' | 'start' | 'stop' }
-  | { type: 'import'; profile?: string; collection?: string }
+  | { type: 'import'; profile?: string; collection?: string; scene?: string }
   | { type: 'preview'; enabled: boolean }
   | { type: 'select'; window: string }
+  | { type: 'mode'; mode: CaptureMode }
+  | { type: 'override'; enabled: boolean }
   | { type: 'paths'; paths: BroadcastPaths }
 
 export const STREAM_NAME_MAX_LENGTH = 80

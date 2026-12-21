@@ -61,7 +61,7 @@ export function BroadcastPreview({
     <section className="broadcast-card">
       <h3>{t('broadcast.preview')}</h3>
       <div className="preview-switches">
-        <label>
+        <label className="broadcast-switch">
           <input
             type="checkbox"
             role="switch"
@@ -74,7 +74,7 @@ export function BroadcastPreview({
           />{' '}
           {t('broadcast.previewEnable')}
         </label>
-        <label>
+        <label className="broadcast-switch">
           <input
             type="checkbox"
             role="switch"

@@ -9,7 +9,8 @@ export const STORAGE_KEYS = {
   tileSizes: 'multiview-tile-sizes',
   audio: 'multiview-audio',
   language: 'multiview-language',
-  ice: 'multiview-ice'
+  ice: 'multiview-ice',
+  broadcastAutoImport: 'multiview-broadcast-auto-import'
 } as const
 
 export const DEFAULT_AUDIO: AudioState = { volume: 70, muted: true }

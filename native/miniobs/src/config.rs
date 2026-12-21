@@ -115,8 +115,12 @@ impl Config {
         {
             bail!("Configuration vidéo non prise en charge.");
         }
-        if self.capture["capture_mode"] != "window" || self.capture["window"].as_str().is_none() {
-            bail!("La capture doit utiliser le mode window et spécifier une fenêtre OBS.");
+        if !matches!(
+            self.capture["capture_mode"].as_str(),
+            Some("window" | "any_fullscreen")
+        ) || self.capture["window"].as_str().is_none()
+        {
+            bail!("La capture doit utiliser le mode plein écran ou fenêtre spécifique.");
         }
         let a = &self.audio;
         if a.channels != "stereo" || !matches!(a.sample_rate, 44100 | 48000) {
@@ -138,6 +142,14 @@ impl Config {
 
     pub fn window(&self) -> &str {
         self.capture["window"].as_str().unwrap_or("")
+    }
+
+    pub fn capture_mode(&self) -> &'static str {
+        if self.capture["capture_mode"] == "any_fullscreen" {
+            "any_fullscreen"
+        } else {
+            "window"
+        }
     }
 }
 
@@ -168,10 +180,10 @@ pub fn write_json(path: &Path, value: &Value) -> Result<()> {
     fs::rename(&temp, path).with_context(|| format!("Impossible de remplacer {}", path.display()))
 }
 
-pub fn save_window(path: &Path, raw: &mut Value, window: &str) -> Result<()> {
+pub fn save_capture_setting(path: &Path, raw: &mut Value, key: &str, value: &str) -> Result<()> {
     let _lock = lock_config(path)?;
     let mut latest = read_json(path)?;
-    latest["capture"]["window"] = Value::String(window.to_owned());
+    latest["capture"][key] = Value::String(value.to_owned());
     write_json(path, &latest)?;
     *raw = latest;
     Ok(())
