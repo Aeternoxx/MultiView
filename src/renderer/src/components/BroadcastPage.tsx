@@ -203,7 +203,6 @@ export function BroadcastPage({
         <div className="broadcast-content broadcast-content-wide">
           <section className="broadcast-card">
             <h3>{t('broadcast.gsrTitle')}</h3>
-            <p className="modal-hint">{t('broadcast.gsrHint')}</p>
             <div className="modal-actions">
               <button
                 type="button"

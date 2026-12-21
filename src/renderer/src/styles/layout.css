@@ -192,7 +192,8 @@
 }
 
 .broadcast-cmd {
-  margin: 10px 0 0;
+  /* Four blank lines of this text separate it from the config below. */
+  margin: 10px 0 6em;
   font-family: var(--mono, monospace);
   font-size: 0.72rem;
   line-height: 1.5;

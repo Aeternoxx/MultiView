@@ -45,8 +45,6 @@ export const fr = {
   'broadcast.busy': 'Opération en cours…',
   'broadcast.unsupported': 'La diffusion nécessite Windows x64 et OBS Studio 33.',
   'broadcast.gsrTitle': 'Capture GPU Screen Recorder',
-  'broadcast.gsrHint':
-    'Fenêtre : choisie dans la boîte de dialogue du portail à chaque diffusion (limite Wayland). Choisis un moniteur dans Source pour diffuser sans dialogue.',
   'broadcast.whipUrl': 'URL WHIP',
   'broadcast.saveWhip': 'Enregistrer',
   'broadcast.publishKey': 'Clé de publication',

@@ -47,8 +47,6 @@ export const en: Record<keyof typeof fr, string> = {
   'broadcast.busy': 'Working…',
   'broadcast.unsupported': 'Broadcasting requires Windows x64 and OBS Studio 33.',
   'broadcast.gsrTitle': 'GPU Screen Recorder capture',
-  'broadcast.gsrHint':
-    'Window: chosen in the portal dialog at every broadcast (Wayland limit). Pick a monitor in Source to broadcast without a dialog.',
   'broadcast.whipUrl': 'WHIP URL',
   'broadcast.saveWhip': 'Save',
   'broadcast.publishKey': 'Publish key',
