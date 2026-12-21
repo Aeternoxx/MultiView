@@ -35,12 +35,13 @@ import { Footer } from './Footer'
 import { Icon } from './Icon'
 import { LibraryRow } from './LibraryRow'
 import { SettingsDialog } from './SettingsDialog'
+import { SpectatorPage } from './SpectatorPage'
 import { StreamCard } from './StreamCard'
 import { StreamFormDialog } from './StreamFormDialog'
 import { TopBar } from './TopBar'
 
 type StreamDialogState = { mode: 'add' } | { mode: 'edit'; stream: Stream }
-type View = 'library' | 'live' | 'broadcast'
+type View = 'library' | 'live' | 'spectator' | 'broadcast'
 
 const DEFAULT_ASPECT_RATIO = 16 / 9
 
@@ -83,9 +84,12 @@ export function MainApp(): React.JSX.Element {
   const [aspectRatios, setAspectRatios] = useState<Record<string, number>>({})
   const [view, setView] = useState<View>(() => {
     const requested = new URLSearchParams(window.location.search).get('view')
-    return requested === 'live' || requested === 'broadcast' ? requested : 'library'
+    return requested === 'live' || requested === 'spectator' || requested === 'broadcast'
+      ? requested
+      : 'library'
   })
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [spectatorIds, setSpectatorIds] = useState<string[]>([])
   const [streamDialog, setStreamDialog] = useState<StreamDialogState | null>(null)
   const [pendingRemoval, setPendingRemoval] = useState<Stream | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -175,6 +179,11 @@ export function MainApp(): React.JSX.Element {
   useEffect(() => {
     // Measured from the DOM so the workspace padding and the window frame are
     // taken into account without duplicating CSS values here.
+    if (view === 'spectator') {
+      // Spectator tiles automatically shrink and never depend on manual Live sizes.
+      void window.api.setMainMinimumWidth(0)
+      return
+    }
     if (view === 'broadcast') return
     const grid = view === 'library' ? libraryListRef.current : liveGridRef.current
     const contentWidth = document.documentElement.clientWidth
@@ -231,6 +240,7 @@ export function MainApp(): React.JSX.Element {
     setRunningIds((current) => current.filter((item) => item !== id))
     setDetachedIds((current) => current.filter((item) => item !== id))
     setSelectedIds((current) => current.filter((item) => item !== id))
+    setSpectatorIds((current) => current.filter((item) => item !== id))
     setTileSizes((current) => {
       const next = { ...current }
       delete next[id]
@@ -289,6 +299,11 @@ export function MainApp(): React.JSX.Element {
         stream.id === id ? { ...stream, name: trimmed || stream.name, url: normalized } : stream
       )
     )
+
+    // A changed URL must pass availability detection before being selected again.
+    if (streams.find((stream) => stream.id === id)?.url !== normalized) {
+      setSpectatorIds((current) => current.filter((item) => item !== id))
+    }
 
     // An open miniature keeps the snapshot it was opened with: push the edit
     // so it follows the new name and restarts playback on the new URL.
@@ -618,7 +633,6 @@ export function MainApp(): React.JSX.Element {
     <main className="app">
       <TopBar
         broadcast={broadcast}
-        onAddStream={() => setStreamDialog({ mode: 'add' })}
         onOpenSettings={() => {
           setNotice('')
           setSettingsOpen(true)
@@ -645,6 +659,15 @@ export function MainApp(): React.JSX.Element {
           {t('tabs.live')}
         </button>
         <button
+          className={`view-tab${view === 'spectator' ? ' active' : ''}`}
+          type="button"
+          role="tab"
+          aria-selected={view === 'spectator'}
+          onClick={() => setView('spectator')}
+        >
+          {t('tabs.spectator')}
+        </button>
+        <button
           className={`view-tab${view === 'broadcast' ? ' active' : ''}`}
           type="button"
           role="tab"
@@ -662,40 +685,49 @@ export function MainApp(): React.JSX.Element {
             <p>{t('library.count', { count: streams.length })}</p>
           </div>
 
-          {streams.length > 0 && (
-            <div className="library-actions">
-              <button
-                className="secondary-button"
-                type="button"
-                onClick={selectAllAvailable}
-                title={t('library.selectAllHint')}
-                aria-label={t('library.selectAllHint')}
-              >
-                <Icon name="check" size={14} />
-                <span>{t('library.selectAll')}</span>
-              </button>
-              <button
-                className="secondary-button"
-                type="button"
-                onClick={() => setSelectedIds([])}
-                title={t('library.clearSelectionHint')}
-                aria-label={t('library.clearSelectionHint')}
-              >
-                <Icon name="close" size={14} />
-                <span>{t('library.clearSelection')}</span>
-              </button>
-              <button
-                className="secondary-button"
-                type="button"
-                onClick={refreshAvailability}
-                title={t('library.refreshHint')}
-                aria-label={t('library.refreshHint')}
-              >
-                <Icon name="refresh" size={14} />
-                <span>{t('library.refresh')}</span>
-              </button>
-            </div>
-          )}
+          <div className="library-actions">
+            {streams.length > 0 && (
+              <>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  onClick={selectAllAvailable}
+                  title={t('library.selectAllHint')}
+                  aria-label={t('library.selectAllHint')}
+                >
+                  <Icon name="check" size={14} />
+                  <span>{t('library.selectAll')}</span>
+                </button>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  onClick={() => setSelectedIds([])}
+                  title={t('library.clearSelectionHint')}
+                  aria-label={t('library.clearSelectionHint')}
+                >
+                  <Icon name="close" size={14} />
+                  <span>{t('library.clearSelection')}</span>
+                </button>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  onClick={refreshAvailability}
+                  title={t('library.refreshHint')}
+                  aria-label={t('library.refreshHint')}
+                >
+                  <Icon name="refresh" size={14} />
+                  <span>{t('library.refresh')}</span>
+                </button>
+              </>
+            )}
+            <button
+              className="primary-button"
+              type="button"
+              onClick={() => setStreamDialog({ mode: 'add' })}
+            >
+              + {t('header.addStream')}
+            </button>
+          </div>
         </div>
 
         {/* Launch row under the heading: the row is permanent while streams
@@ -729,7 +761,7 @@ export function MainApp(): React.JSX.Element {
         )}
 
         {streams.length === 0 ? (
-          <EmptyState onAdd={() => setStreamDialog({ mode: 'add' })} />
+          <EmptyState />
         ) : (
           <div className="library-list" ref={libraryListRef}>
             {streams.map((stream) => (
@@ -856,6 +888,7 @@ export function MainApp(): React.JSX.Element {
                     ) : (
                       <StreamCard
                         stream={stream}
+                        active={view !== 'spectator'}
                         audio={getAudio(stream.id)}
                         solo={unmutedIds.length === 1 && unmutedIds[0] === stream.id}
                         size={size}
@@ -879,6 +912,19 @@ export function MainApp(): React.JSX.Element {
         )}
       </section>
 
+      <SpectatorPage
+        visible={view === 'spectator'}
+        streams={streams}
+        selectedIds={spectatorIds}
+        setSelectedIds={setSpectatorIds}
+        aspectRatios={aspectRatios}
+        iceServers={iceServers}
+        getAudio={getAudio}
+        onAudioChange={updateAudio}
+        onSolo={soloStream}
+        onAspectRatio={(id, ratio) => setAspectRatios((current) => ({ ...current, [id]: ratio }))}
+        onOpenLibrary={() => setView('library')}
+      />
       <BroadcastPage visible={view === 'broadcast'} iceServers={iceServers} broadcast={broadcast} />
       <Footer version={appState.version} update={update} />
 

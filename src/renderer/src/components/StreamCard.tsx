@@ -21,16 +21,18 @@ type StreamCardProps = {
   stream: Stream
   audio: AudioState
   solo: boolean
+  active?: boolean
+  layout?: 'live' | 'spectator'
   size?: TileSize
   aspectRatio?: number
   iceServers: RTCIceServer[]
   onStop: (id: string) => void
   onUnavailable: (id: string) => void
-  onDetach: (stream: Stream) => void
+  onDetach?: (stream: Stream) => void
   onAudioChange: (id: string, audio: AudioState) => void
   onSolo: (id: string) => void
   onAspectRatio: (id: string, ratio: number) => void
-  onResizeStart: (event: ReactPointerEvent<HTMLButtonElement>, id: string) => void
+  onResizeStart?: (event: ReactPointerEvent<HTMLButtonElement>, id: string) => void
 }
 
 function statusKey(status: WhepStatus): TranslationKey {
@@ -68,6 +70,8 @@ export function StreamCard({
   stream,
   audio,
   solo,
+  active = true,
+  layout = 'live',
   size,
   aspectRatio,
   iceServers,
@@ -94,23 +98,32 @@ export function StreamCard({
 
   const { status, error, stats, retry } = useWhepPlayer({
     url: stream.url,
-    active: true,
+    active,
     iceServers,
     videoRef,
     onUnavailable: handleUnavailable
   })
 
   useEffect(() => {
+    if (!active) return
     // Presence is unknown while the stream is playing; never reuse a probe
     // result from before playback when the tile stops again.
     invalidateProbeCache(stream.url)
     setAvailability(stream.url, 'checking')
-  }, [stream.url])
+  }, [stream.url, active])
 
   const [hasVideo, setHasVideo] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [showStats, setShowStats] = useState(false)
   const fsHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    if (!active || layout !== 'spectator') return
+    setAvailability(
+      stream.url,
+      status === 'live' && hasVideo ? 'online' : status === 'error' ? 'offline' : 'checking'
+    )
+  }, [active, layout, status, hasVideo, stream.url])
 
   useEffect(() => {
     const video = videoRef.current
@@ -176,6 +189,8 @@ export function StreamCard({
 
   const dotState: Availability =
     status === 'live' ? 'online' : status === 'error' ? 'offline' : 'checking'
+  const fitted = layout === 'spectator' || size !== undefined
+  const fullscreenLabel = t(isFullscreen ? 'stream.exitFullscreen' : 'stream.fullscreen')
 
   const toggleFullscreen = async (): Promise<void> => {
     try {
@@ -189,8 +204,8 @@ export function StreamCard({
   return (
     <article className="stream-card live-card">
       <div
-        className={`video-container${size ? ' sized-video-container' : ''}`}
-        style={!size && aspectRatio ? { aspectRatio: String(aspectRatio) } : undefined}
+        className={`video-container${fitted ? ' sized-video-container' : ''}`}
+        style={!fitted && aspectRatio ? { aspectRatio: String(aspectRatio) } : undefined}
         ref={containerRef}
         onPointerMove={handlePointerMove}
       >
@@ -243,7 +258,12 @@ export function StreamCard({
         )}
 
         <div className="view-controls">
-          <button type="button" onClick={() => onStop(stream.id)} title={t('stream.stop')}>
+          <button
+            type="button"
+            onClick={() => onStop(stream.id)}
+            title={t('stream.stop')}
+            aria-label={t('stream.stop')}
+          >
             <Icon name="stop" size={14} />
             <span>{t('stream.stop')}</span>
           </button>
@@ -259,18 +279,25 @@ export function StreamCard({
             <Icon name="stats" size={15} />
           </button>
 
+          {onDetach && (
+            <button
+              type="button"
+              onClick={() => onDetach(stream)}
+              title={t('stream.detachTitle')}
+              aria-label={t('stream.detach')}
+            >
+              <Icon name="detach" size={15} />
+            </button>
+          )}
+
           <button
             type="button"
-            onClick={() => onDetach(stream)}
-            title={t('stream.detachTitle')}
-            aria-label={t('stream.detach')}
+            onClick={() => void toggleFullscreen()}
+            title={fullscreenLabel}
+            aria-label={fullscreenLabel}
           >
-            <Icon name="detach" size={15} />
-          </button>
-
-          <button type="button" onClick={() => void toggleFullscreen()}>
             <Icon name={isFullscreen ? 'exitFullscreen' : 'fullscreen'} size={14} />
-            <span>{isFullscreen ? t('stream.exitFullscreen') : t('stream.fullscreen')}</span>
+            <span>{fullscreenLabel}</span>
           </button>
         </div>
 
@@ -285,13 +312,15 @@ export function StreamCard({
         />
       </div>
 
-      <button
-        type="button"
-        className="resize-grip"
-        aria-label={t('stream.resize', { name: stream.name })}
-        title={t('stream.resizeHint')}
-        onPointerDown={(event) => onResizeStart(event, stream.id)}
-      />
+      {onResizeStart && (
+        <button
+          type="button"
+          className="resize-grip"
+          aria-label={t('stream.resize', { name: stream.name })}
+          title={t('stream.resizeHint')}
+          onPointerDown={(event) => onResizeStart(event, stream.id)}
+        />
+      )}
     </article>
   )
 }

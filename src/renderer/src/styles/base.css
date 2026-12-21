@@ -1,3 +1,28 @@
+/* Selawik is the open-source fallback for the historical Segoe UI font. */
+@font-face {
+  font-family: Selawik;
+  src: url('/fonts/selawik/selawk.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Selawik;
+  src: url('/fonts/selawik/selawksb.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Selawik;
+  src: url('/fonts/selawik/selawkb.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+
 :root {
   color-scheme: dark;
 
@@ -18,7 +43,7 @@
   --warn: #e6b64c;
   --radius: 12px;
 
-  font-family: Inter, 'Segoe UI', sans-serif;
+  font-family: 'Segoe UI', Selawik, sans-serif;
   background: var(--bg);
   color: var(--text);
   font-synthesis: none;
@@ -58,7 +83,11 @@ dt {
 }
 
 button,
-input {
+input,
+select,
+textarea,
+optgroup,
+option {
   font: inherit;
   color: inherit;
 }
