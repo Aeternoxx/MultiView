@@ -35,7 +35,7 @@ jobs:
           if ($tag -cne "v$version" -or $lock.version -cne $version -or $lock.packages[''].version -cne $version) {
             throw "Release tag, package.json and package-lock.json must have the same version."
           }
-          if ($version -cmatch '^\d+\.\d+\.\d+-beta\.(0|[1-9]\d*)$') {
+          if ($version -cmatch '^\d+\.\d+\.\d+-beta\.(0|[1-9]\d*)(-[0-9A-Za-z.]+)?$') {
             "name=beta" >> $env:GITHUB_OUTPUT
             "prerelease=true" >> $env:GITHUB_OUTPUT
             "latest=false" >> $env:GITHUB_OUTPUT
@@ -178,7 +178,7 @@ jobs:
             echo "Release tag, package.json and package-lock.json must have the same version." >&2
             exit 1
           fi
-          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.(0|[1-9][0-9]*)$ ]]; then
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.(0|[1-9][0-9]*)(-[0-9A-Za-z.]+)?$ ]]; then
             { echo "name=beta"; echo "prerelease=true"; echo "latest=false"; } >> "$GITHUB_OUTPUT"
           elif [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             { echo "name=latest"; echo "prerelease=false"; echo "latest=true"; } >> "$GITHUB_OUTPUT"
