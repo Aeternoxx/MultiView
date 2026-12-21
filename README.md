@@ -28,7 +28,7 @@ A [product page](https://aeternoxx.github.io/Multiview/) presents the same conte
 
 ## 🐧 Linux version
 
-This branch adapts MultiView for Linux: the release carries an **AppImage** and a **`.deb`** (amd64), and the desktop-specific pieces are rewritten for Wayland/KWin.
+This branch adapts MultiView for Linux: the release carries an **AppImage** and a **`.deb`** (amd64), and the desktop-specific pieces are rewritten for Wayland/KWin. Details and screenshots: [README-LINUX.md](README-LINUX.md).
 
 ![MultiView on Linux — the library with five configured streams](screenshots/multiview-linux-bibli.png)
 
