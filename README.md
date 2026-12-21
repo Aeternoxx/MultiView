@@ -7,6 +7,7 @@
 ## ✨ Features
 
 - **Multiple streams** — watch several friends' views at once, in the Live grid or launched directly as floating windows.
+- **Spectator mode** — select available streams and watch them in an adaptive grid that can move into a single floating window.
 - **Floating windows** — detach any stream above your game, pin it on top, resize it, fullscreen it, return it to the app later.
 - **Game-safe overlay** — pinned windows turn click-through as soon as another application (a game) owns the focus, so mouse and keyboard stay with the game.
 - **Audio and statistics** — adjust, mute or solo each stream; watch bitrate, FPS, resolution, jitter and dropped frames.
@@ -38,7 +39,7 @@ MultiView supports AppImage and Debian packages on Linux x64, with GPU Screen Re
 
 ### Broadcast your own stream
 
-On Windows x64, install OBS Studio 33 and configure a WHIP profile and a scene with one visible Game Capture source in fullscreen or specific-window mode. Open the **Broadcast** tab in MultiView, confirm the two OBS folders, select the profile, scene collection and scene, and import the configuration. Enable automatic import to apply subsequent selection changes or enable capture override to change the imported mode and window manually. Start or stop broadcasting in the top bar. Enable the optional local preview to check the capture before broadcasting, or switch to WHEP to monitor the stream received from the server. Both previews are muted by default. The imported profile and its credentials are stored in the user's MultiView data folder.
+On Windows x64, install OBS Studio 33 and configure a WHIP profile and a scene with one visible game, window or display capture source. Open the **Broadcast** tab in MultiView, confirm the two OBS folders, select the profile, scene collection and scene, and import the configuration. Enable automatic import to apply subsequent selection changes or enable capture override to capture a fullscreen application, a specific window, a display or a game. Start or stop broadcasting in the top bar. Enable the optional local preview to check the capture before broadcasting, or switch to WHEP to monitor the stream received from the server. Both previews are muted by default. The imported profile and its credentials are stored in the user's MultiView data folder.
 
 ### Low latency tips
 
