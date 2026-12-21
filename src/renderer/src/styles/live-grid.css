@@ -29,6 +29,119 @@
   color: var(--text-dim);
 }
 
+.stream-picker {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elev);
+}
+
+.stream-picker-heading {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.stream-picker-heading h3 {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.stream-picker-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stream-picker-actions .icon-button {
+  width: 28px;
+  height: 28px;
+}
+
+.stream-picker-actions .icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.stream-picker-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  scrollbar-gutter: stable;
+}
+
+.stream-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.stream-choice:hover:not(:has(input:disabled)) {
+  background: var(--bg-card);
+}
+
+.stream-choice.selected {
+  border-color: #6558e8;
+  background: rgb(101 88 232 / 12%);
+}
+
+.stream-choice.unavailable {
+  color: var(--text-dim);
+  opacity: 0.65;
+}
+
+.stream-choice:has(input:disabled) {
+  cursor: default;
+}
+
+.stream-choice input {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: inherit;
+}
+
+.stream-choice-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.stream-choice-text strong,
+.stream-choice-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stream-choice-text strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.stream-choice-text small {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
 .grid-empty {
   display: flex;
   width: 100%;

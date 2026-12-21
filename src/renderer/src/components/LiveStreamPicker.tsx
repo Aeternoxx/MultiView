@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Stream } from '@shared/types'
 import { useI18n } from '../i18n'
 import { getAvailability, subscribeAvailability } from '../lib/availability'
@@ -24,6 +24,7 @@ export function LiveStreamPicker({
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const [refreshTick, setRefreshTick] = useState(0)
+  const panelRef = useRef<HTMLElement>(null)
   const expanded = visible && open
   const availableCount = useSyncExternalStore(
     subscribeAvailability,
@@ -33,6 +34,34 @@ export function LiveStreamPicker({
       ).length,
     () => 0
   )
+
+  useLayoutEffect(() => {
+    const panel = panelRef.current
+    if (!expanded || !panel) return
+
+    const workspace = panel.closest('.workspace')
+    const fitPanel = (): void => {
+      const bottom = Math.min(
+        window.innerHeight,
+        workspace?.getBoundingClientRect().bottom ?? window.innerHeight
+      )
+      const available = Math.max(0, Math.floor(bottom - panel.getBoundingClientRect().top - 8))
+      panel.style.maxHeight = `${Math.min(370, available)}px`
+    }
+    const closeOnScroll = (): void => setOpen(false)
+    fitPanel()
+    const observer = new ResizeObserver(fitPanel)
+    if (workspace) {
+      observer.observe(workspace)
+      workspace.addEventListener('scroll', closeOnScroll)
+    }
+    window.addEventListener('resize', fitPanel)
+    return () => {
+      observer.disconnect()
+      workspace?.removeEventListener('scroll', closeOnScroll)
+      window.removeEventListener('resize', fitPanel)
+    }
+  }, [expanded])
   return (
     <div
       className="live-picker-anchor"
@@ -54,6 +83,7 @@ export function LiveStreamPicker({
       {expanded && (
         <aside
           id="live-stream-picker"
+          ref={panelRef}
           className="stream-picker live-picker"
           aria-label={t('live.streams')}
         >
