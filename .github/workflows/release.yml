@@ -220,11 +220,10 @@ jobs:
             echo "Release AppImage or channel manifest is missing." >&2
             exit 1
           fi
+          # electron-builder also emits the other channel's manifest; drop it
+          # so only the channel being published reaches the release.
           other=latest; [ "$UPDATE_CHANNEL" = "beta" ] && other=beta
-          if [ -f "dist/$other-linux.yml" ]; then
-            echo "Unexpected manifest for the other update channel." >&2
-            exit 1
-          fi
+          rm -f "dist/$other-linux.yml"
 
       # The release already exists (created by the Windows job); this adds the
       # Linux assets to it.
