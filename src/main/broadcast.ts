@@ -1,10 +1,11 @@
 import { app } from 'electron'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { isAbsolute, join, normalize } from 'node:path'
 import { createInterface } from 'node:readline'
-import type { BroadcastCommand, BroadcastPaths, BroadcastState } from '../shared/types'
+import type { BroadcastCommand, BroadcastPaths, BroadcastState, GsrStreamOptions } from '../shared/types'
+import { GsrController, gsrAvailable, listAudioDevices, listCaptureOptions } from './gsr'
 
 type NativeState = Omit<BroadcastState, 'supported' | 'paths' | 'busy' | 'whepUrl'>
 type NativeReply = { state: NativeState; error: string | null }
@@ -19,10 +20,77 @@ const ACTIVE_PHASES: BroadcastState['phase'][] = [
   'stopping'
 ]
 
+/** CBR video bitrate for the GSR portal stream, in kbps. */
+const GSR_BITRATE_KBPS = 6_000
+
+const DEFAULT_GSR_OPTIONS: GsrStreamOptions = {
+  fps: 60,
+  width: 0,
+  height: 0,
+  codec: 'h264',
+  auth: '',
+  bitrate: GSR_BITRATE_KBPS,
+  rateControl: 'cbr',
+  quality: 'very_high',
+  frameMode: 'vfr',
+  keyintSeconds: 2,
+  tune: 'performance',
+  encoder: 'gpu',
+  fallbackCpuEncoding: false,
+  colorRange: 'limited',
+  pixelFormat: 'yuv420',
+  cursor: true,
+  audioInput: 'default_output',
+  audioCodec: 'opus',
+  audioBitrate: 128,
+  lowPower: false,
+  writeFirstFrameTs: false,
+  excludeMetadata: false,
+  // Wayland window capture goes through the portal, whose dialog is where the
+  // window/app is picked. Restoring the session silences it but also locks the
+  // previous capture, so asking again is the default; the switch in Advanced
+  // re-silences it for users who always capture the same source.
+  restorePortalSession: false,
+  ffmpegOpts: '',
+  ffmpegVideoOpts: '',
+  ffmpegAudioOpts: ''
+}
+
+const CODECS: GsrStreamOptions['codec'][] = [
+  'h264',
+  'hevc',
+  'av1',
+  'vp8',
+  'vp9',
+  'hevc_hdr',
+  'av1_hdr',
+  'hevc_10bit',
+  'av1_10bit'
+]
+
+function pick<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return allowed.includes(value as T) ? (value as T) : fallback
+}
+
+function numberOr(value: unknown, fallback: number, min: number, max: number): number {
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed)) return fallback
+  return Math.min(max, Math.max(min, parsed))
+}
+
+function boolOr(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback
+}
+
+function stringOr(value: unknown, fallback: string): string {
+  return typeof value === 'string' ? value : fallback
+}
+
 const EMPTY_STATE: NativeState = {
   configured: false,
   phase: 'unconfigured',
   windows: [],
+  audioDevices: [],
   selected: null,
   error: null,
   warning: null,
@@ -32,16 +100,26 @@ const EMPTY_STATE: NativeState = {
   profiles: [],
   collections: [],
   activeProfile: null,
-  activeCollection: null
+  activeCollection: null,
+  engine: 'miniobs',
+  whipUrl: '',
+  gsrOptions: DEFAULT_GSR_OPTIONS
 }
 
 function defaultPaths(): BroadcastPaths {
+  // OBS keeps its configuration under the platform app-data folder on every
+  // OS; only the installation folder is Windows-specific (Program Files),
+  // while Linux systems install OBS under /usr.
+  const obsInstall =
+    process.platform === 'win32'
+      ? join(
+          process.env.ProgramW6432 || process.env.ProgramFiles || 'C:\\Program Files',
+          'obs-studio'
+        )
+      : '/usr'
   return {
     obsConfig: join(app.getPath('appData'), 'obs-studio'),
-    obsInstall: join(
-      process.env.ProgramW6432 || process.env.ProgramFiles || 'C:\\Program Files',
-      'obs-studio'
-    )
+    obsInstall
   }
 }
 
@@ -187,14 +265,20 @@ export class BroadcastController {
   private readonly directory = join(app.getPath('userData'), 'miniobs')
   private readonly pathsFile = join(this.directory, 'paths.json')
   private readonly configFile = join(this.directory, 'config.json')
+  private readonly gsr = new GsrController()
+  private gsrStopping = false
   private worker: MiniObsWorker | null = null
   private queue: Promise<unknown> = Promise.resolve()
   private closing = false
   private previewEnabled = false
   private state: BroadcastState = {
     ...EMPTY_STATE,
-    supported: process.platform === 'win32' && process.arch === 'x64',
+    supported:
+      (process.platform === 'win32' && process.arch === 'x64') || gsrAvailable(),
+    engine: gsrAvailable() ? 'gsr' : 'miniobs',
     paths: readPaths(this.pathsFile),
+    whipUrl: this.readWhipUrl(),
+    gsrOptions: this.readGsrOptions(),
     whepUrl: '',
     busy: false
   }
@@ -218,6 +302,53 @@ export class BroadcastController {
       return url.toString()
     } catch {
       return ''
+    }
+  }
+
+  private readWhipUrl(): string {
+    try {
+      const { stream } = JSON.parse(readFileSync(this.configFile, 'utf8'))
+      return typeof stream?.server === 'string' ? stream.server : ''
+    } catch {
+      return ''
+    }
+  }
+
+  private readGsrOptions(): GsrStreamOptions {
+    try {
+      const { stream } = JSON.parse(readFileSync(this.configFile, 'utf8'))
+      const raw = stream && typeof stream === 'object' ? stream : {}
+      const d = DEFAULT_GSR_OPTIONS
+      return {
+        fps: numberOr(raw.fps, d.fps, 1, 240),
+        width: numberOr(raw.width, 0, 0, 16_384),
+        height: numberOr(raw.height, 0, 0, 16_384),
+        codec: pick(raw.codec, CODECS, d.codec),
+        auth: stringOr(raw.auth, ''),
+        bitrate: numberOr(raw.bitrate, d.bitrate, 0, 200_000),
+        rateControl: pick(raw.rateControl, ['auto', 'qp', 'vbr', 'cbr'], d.rateControl),
+        quality: pick(raw.quality, ['medium', 'high', 'very_high', 'ultra'], d.quality),
+        frameMode: pick(raw.frameMode, ['cfr', 'vfr', 'content'], d.frameMode),
+        keyintSeconds: numberOr(raw.keyintSeconds, d.keyintSeconds, 0.1, 60),
+        tune: pick(raw.tune, ['performance', 'quality'], d.tune),
+        encoder: pick(raw.encoder, ['gpu', 'cpu'], d.encoder),
+        fallbackCpuEncoding: boolOr(raw.fallbackCpuEncoding, d.fallbackCpuEncoding),
+        colorRange: pick(raw.colorRange, ['limited', 'full'], d.colorRange),
+        pixelFormat: pick(raw.pixelFormat, ['yuv420', 'yuv444'], d.pixelFormat),
+        cursor: boolOr(raw.cursor, d.cursor),
+        audioInput: stringOr(raw.audioInput, d.audioInput),
+        audioCodec: pick(raw.audioCodec, ['opus', 'aac', 'flac', 'mp3'], d.audioCodec),
+        audioBitrate: numberOr(raw.audioBitrate, d.audioBitrate, 0, 1_000),
+        lowPower: boolOr(raw.lowPower, d.lowPower),
+        writeFirstFrameTs: boolOr(raw.writeFirstFrameTs, d.writeFirstFrameTs),
+        excludeMetadata: boolOr(raw.excludeMetadata, d.excludeMetadata),
+        restorePortalSession: boolOr(raw.restorePortalSession, d.restorePortalSession),
+        ffmpegOpts: stringOr(raw.ffmpegOpts, ''),
+        ffmpegVideoOpts: stringOr(raw.ffmpegVideoOpts, ''),
+        ffmpegAudioOpts: stringOr(raw.ffmpegAudioOpts, '')
+      }
+    } catch {
+      return DEFAULT_GSR_OPTIONS
     }
   }
 
@@ -336,7 +467,128 @@ export class BroadcastController {
     await this.request('choices')
   }
 
+  /**
+   * Linux engine: GSR in portal mode. The source list comes from GSR itself,
+   * the window is picked in the portal dialog, and the stream publishes to the
+   * configured WHIP endpoint.
+   */
+  private async gsrCommand(command: BroadcastCommand): Promise<BroadcastState> {
+    const task = this.queue.then(async () => {
+      if (this.closing) return this.getState()
+      this.update({ busy: true, error: null })
+      try {
+        switch (command.type) {
+          case 'refresh': {
+            const windows = listCaptureOptions()
+            const audioDevices = listAudioDevices()
+            const configured = Boolean(this.state.whipUrl)
+            this.update({
+              windows,
+              audioDevices,
+              configured,
+              phase: configured ? 'ready' : 'unconfigured'
+            })
+            break
+          }
+          case 'gsrConfig': {
+            const url = command.url.trim()
+            if (!/^https?:\/\//i.test(url)) throw new Error('URL WHIP invalide')
+            const options = command.options
+            await mkdir(this.directory, { recursive: true })
+            const temporary = this.configFile + '.tmp'
+            await writeFile(
+              temporary,
+              JSON.stringify({ stream: { server: url, ...options } }),
+              'utf8'
+            )
+            await rename(temporary, this.configFile)
+            this.update({
+              whipUrl: url,
+              gsrOptions: options,
+              configured: true,
+              phase: 'ready'
+            })
+            break
+          }
+          case 'select':
+            // Portal mode picks the window in the portal dialog; the selection
+            // is only recorded so the UI can show the last chosen source.
+            this.update({ selected: command.window })
+            break
+          case 'start': {
+            if (!this.state.whipUrl) throw new Error('Renseignez une URL WHIP avant de diffuser.')
+            this.gsrStopping = false
+            this.update({ phase: 'connecting' })
+            const tokenFile = join(app.getPath('home'), '.config/gpu-screen-recorder/restore_token')
+            let retried = false
+            const launch = (restore: boolean): void => {
+              this.gsr.start(
+                {
+                  whipUrl: this.state.whipUrl,
+                  options: restore
+                    ? this.state.gsrOptions
+                    : { ...this.state.gsrOptions, restorePortalSession: false },
+                  source: this.state.selected || 'portal'
+                },
+                (code, lastError) => {
+                  if (this.closing) return
+                  if (this.gsrStopping) {
+                    this.update({ phase: 'ready' })
+                    return
+                  }
+                  // A cached portal session can go stale: GSR skips the dialog
+                  // and its Start fails. Drop the token and ask once more.
+                  if (restore && this.state.gsrOptions.restorePortalSession && !retried) {
+                    retried = true
+                    rmSync(tokenFile, { force: true })
+                    this.update({ phase: 'connecting' })
+                    launch(false)
+                    return
+                  }
+                  this.update({
+                    phase: 'error',
+                    error: `GPU Screen Recorder arrêté (${code ?? 'signal'})${
+                      lastError ? ` — ${lastError}` : ''
+                    }`
+                  })
+                }
+              )
+            }
+            launch(this.state.gsrOptions.restorePortalSession)
+            // GSR streams until interrupted: a process still alive after the
+            // portal handshake is broadcasting.
+            setTimeout(() => {
+              if (!this.closing && this.state.phase === 'connecting' && this.gsr.running) {
+                this.update({ phase: 'live' })
+              }
+            }, 2_000)
+            break
+          }
+          case 'stop': {
+            if (!this.gsr.running) break
+            this.gsrStopping = true
+            this.update({ phase: 'stopping' })
+            this.gsr.stop()
+            break
+          }
+        }
+      } catch (error) {
+        if (!this.closing)
+          this.update({
+            error: error instanceof Error ? error.message : String(error),
+            phase: this.isActive() ? this.state.phase : 'error'
+          })
+      } finally {
+        this.update({ busy: false })
+      }
+      return this.getState()
+    })
+    this.queue = task
+    return task
+  }
+
   command(command: BroadcastCommand): Promise<BroadcastState> {
+    if (this.state.engine === 'gsr') return this.gsrCommand(command)
     const task = this.queue.then(async () => {
       if (!this.state.supported || this.closing) return this.getState()
       this.update({ busy: true, error: null })
@@ -380,6 +632,8 @@ export class BroadcastController {
 
   async shutdown(): Promise<void> {
     this.closing = true
+    this.gsrStopping = true
+    this.gsr.stop()
     await this.closeWorker()
     this.update({ ...EMPTY_STATE, busy: false })
   }

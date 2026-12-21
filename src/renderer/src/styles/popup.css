@@ -130,6 +130,24 @@ body:has(.popup-app) #root {
   -webkit-app-region: no-drag;
 }
 
+/* The message stays visible while the protection is active, not only on
+   hover: it is the signal that the game owns mouse and keyboard. */
+.popup-player.is-locked .popup-lock {
+  opacity: 1;
+  animation: popup-lock-in 240ms ease-out;
+}
+
+@keyframes popup-lock-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .popup-player:hover .popup-lock,
 .popup-player.is-hovered .popup-lock {
   opacity: 1;

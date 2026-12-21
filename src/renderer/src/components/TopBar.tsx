@@ -1,6 +1,7 @@
 import appLogo from '../../../../resources/icon.png'
 import { useI18n } from '../i18n'
 import { Icon } from './Icon'
+import { BroadcastStatus } from './BroadcastStatus'
 
 type TopBarProps = {
   onAddStream: () => void
@@ -21,6 +22,8 @@ export function TopBar({ onAddStream, onOpenSettings }: TopBarProps): React.JSX.
       </div>
 
       <div className="topbar-actions">
+        <BroadcastStatus />
+
         <button className="primary-button" onClick={onAddStream}>
           + {t('header.addStream')}
         </button>

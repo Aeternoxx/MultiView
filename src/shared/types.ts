@@ -62,6 +62,51 @@ export type BroadcastPaths = {
 
 export type CaptureWindow = { label: string; value: string }
 
+/** GSR stream options exposed in the Diffusion card (Linux engine). */
+export type GsrStreamOptions = {
+  fps: number
+  /** 0 keeps the captured resolution. */
+  width: number
+  height: number
+  codec:
+    | 'h264'
+    | 'hevc'
+    | 'av1'
+    | 'vp8'
+    | 'vp9'
+    | 'hevc_hdr'
+    | 'av1_hdr'
+    | 'hevc_10bit'
+    | 'av1_10bit'
+  /** WHIP publish key (bearer token), empty when the server needs none. */
+  auth: string
+  /** CBR video bitrate in kbps (-q). */
+  bitrate: number
+  rateControl: 'auto' | 'qp' | 'vbr' | 'cbr'
+  /** Quality preset used by -q in QP/VBR modes. */
+  quality: 'medium' | 'high' | 'very_high' | 'ultra'
+  frameMode: 'cfr' | 'vfr' | 'content'
+  /** Keyframe interval in seconds (-keyint). */
+  keyintSeconds: number
+  tune: 'performance' | 'quality'
+  encoder: 'gpu' | 'cpu'
+  fallbackCpuEncoding: boolean
+  colorRange: 'limited' | 'full'
+  pixelFormat: 'yuv420' | 'yuv444'
+  cursor: boolean
+  audioInput: string
+  audioCodec: 'opus' | 'aac' | 'flac' | 'mp3'
+  /** Audio bitrate in kbps, 0 = automatic. */
+  audioBitrate: number
+  lowPower: boolean
+  writeFirstFrameTs: boolean
+  excludeMetadata: boolean
+  restorePortalSession: boolean
+  ffmpegOpts: string
+  ffmpegVideoOpts: string
+  ffmpegAudioOpts: string
+}
+
 export type BroadcastPhase =
   | 'unconfigured'
   | 'ready'
@@ -74,11 +119,14 @@ export type BroadcastPhase =
 
 export type BroadcastState = {
   supported: boolean
+  /** Capture engine: the Windows MiniOBS worker or the Linux GSR portal. */
+  engine: 'miniobs' | 'gsr'
   paths: BroadcastPaths
   busy: boolean
   configured: boolean
   phase: BroadcastPhase
   windows: CaptureWindow[]
+  audioDevices: CaptureWindow[]
   selected: string | null
   error: string | null
   warning: string | null
@@ -90,6 +138,9 @@ export type BroadcastState = {
   activeProfile: string | null
   activeCollection: string | null
   whepUrl: string
+  /** WHIP endpoint the GSR stream publishes to (Linux engine only). */
+  whipUrl: string
+  gsrOptions: GsrStreamOptions
 }
 
 export type BroadcastCommand =
@@ -98,5 +149,6 @@ export type BroadcastCommand =
   | { type: 'preview'; enabled: boolean }
   | { type: 'select'; window: string }
   | { type: 'paths'; paths: BroadcastPaths }
+  | { type: 'gsrConfig'; url: string; options: GsrStreamOptions }
 
 export const STREAM_NAME_MAX_LENGTH = 80

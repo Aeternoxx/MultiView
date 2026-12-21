@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import {
   getAvailability,
   setAvailability,
@@ -37,11 +37,6 @@ export function useStreamAvailability({
   )
 
   const iceKey = JSON.stringify(iceServers)
-  const iceRef = useRef(iceServers)
-
-  useEffect(() => {
-    iceRef.current = iceServers
-  }, [iceServers])
 
   useEffect(() => {
     if (!enabled) return
@@ -67,7 +62,7 @@ export function useStreamAvailability({
       }
 
       setAvailability(url, 'checking')
-      const online = await probeStreamCached(url, iceRef.current)
+      const online = await probeStreamCached(url)
       if (cancelled || online === null) return
 
       setAvailability(url, online ? 'online' : 'offline')

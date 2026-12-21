@@ -1,6 +1,12 @@
-import { WhepSession } from './whep'
-
-const PROBE_TIMEOUT_MS = 10_000
+/**
+ * The probe mirrors the Tauri build: one short-lived WHEP offer asking for
+ * video only, answered by the server with its SDP. A 2xx whose answer keeps
+ * the video m-line active proves the stream is live — no ICE, DTLS or decoding
+ * involved. That matters for streams whose codec this machine cannot decode
+ * (an H265-only stream on a Chromium build without HEVC): the old frame-waiting
+ * probe could never see a frame and reported them absent forever.
+ */
+const PROBE_TIMEOUT_MS = 4_000
 const CACHE_TTL_MS = 20_000
 
 type CacheEntry = { result: boolean; checkedAt: number }
@@ -14,70 +20,68 @@ function generationOf(url: string): number {
 }
 
 /**
- * Opens a short-lived WHEP session and waits for a decoded frame: an OPTIONS
- * response only proves that a web server exists, not that a stream is live.
+ * Video-only offer, as in the Tauri probe: no audio m-line, so a server that
+ * answers with an active video m-line is streaming video regardless of the
+ * codecs this machine happens to support.
  */
-export async function probeStream(url: string, iceServers: RTCIceServer[]): Promise<boolean> {
-  const video = document.createElement('video')
-  video.muted = true
-  video.autoplay = true
-  video.playsInline = true
-  video.style.cssText =
-    'position:fixed;left:-10px;top:-10px;width:2px;height:2px;opacity:0.01;pointer-events:none'
-  document.body.appendChild(video)
+const PROBE_OFFER = [
+  'v=0',
+  'o=- 4611731400430051334 2 IN IP4 127.0.0.1',
+  's=-',
+  't=0 0',
+  'a=extmap-allow-mixed',
+  'a=group:BUNDLE 0',
+  'm=video 9 UDP/TLS/RTP/SAVPF 96 98 102 26 44',
+  'c=IN IP4 0.0.0.0',
+  'a=rtcp:9 IN IP4 0.0.0.0',
+  'a=ice-ufrag:abcd',
+  'a=ice-pwd:0123456789abcdef0123456789abcdef',
+  'a=fingerprint:sha-256 AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99',
+  'a=setup:actpass',
+  'a=mid:0',
+  'a=recvonly',
+  'a=rtcp-mux',
+  'a=rtpmap:96 VP8/90000',
+  'a=rtpmap:98 VP9/90000',
+  'a=rtpmap:102 H264/90000',
+  'a=rtpmap:26 H265/90000',
+  'a=rtpmap:44 AV1/90000',
+  ''
+].join('\r\n')
 
-  let finish: (value: boolean) => void = () => undefined
-  const resultPromise = new Promise<boolean>((resolve) => {
-    finish = resolve
-  })
+/** True when the answer keeps the video m-line on a real port and not inactive. */
+function videoIsActive(answer: string): boolean {
+  const match = /m=video\s+(\d+)/.exec(answer)
+  if (!match || match[1] === '0') return false
 
-  const session = new WhepSession({
-    iceServers,
-    connectTimeoutMs: 8000,
-    onTrack: (stream) => {
-      video.srcObject = stream
-      void video.play().catch(() => undefined)
-    },
-    onDrop: () => finish(false),
-    onError: () => finish(false)
-  })
+  const start = match.index
+  const next = answer.indexOf('m=', start + 1)
+  const section = answer.slice(start, next === -1 ? answer.length : next)
+  return !section.includes('a=inactive')
+}
 
-  video.addEventListener(
-    'loadeddata',
-    () => finish(video.videoWidth > 0 && video.videoHeight > 0),
-    {
-      once: true
-    }
-  )
-
-  const timer = setTimeout(() => finish(false), PROBE_TIMEOUT_MS)
-
+export async function probeStream(url: string): Promise<boolean> {
   try {
-    await session.start(url)
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/sdp', Accept: 'application/sdp' },
+      body: PROBE_OFFER,
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS)
+    })
+
+    if (!response.ok) return false
+    return videoIsActive(await response.text())
   } catch {
-    finish(false)
+    return false
   }
-
-  const result = await resultPromise
-  clearTimeout(timer)
-
-  video.pause()
-  video.srcObject = null
-  video.remove()
-
-  // Releases the server-side session with DELETE instead of leaking it.
-  await session.close()
-
-  return result
 }
 
 /**
  * Deduplicates probes per URL and caches the result. A stopped tile therefore
- * costs at most one short session per minute, never one per render.
+ * costs at most one request per minute, never one per render.
  */
 export async function probeStreamCached(
   url: string,
-  iceServers: RTCIceServer[],
   maxAgeMs = CACHE_TTL_MS
 ): Promise<boolean | null> {
   const hit = cache.get(url)
@@ -88,7 +92,7 @@ export async function probeStreamCached(
 
   const generation = generationOf(url)
 
-  const promise = probeStream(url, iceServers)
+  const promise = probeStream(url)
     .then((result) => {
       // An invalidation happened while this probe was running: its result is
       // already stale, so do not cache it.

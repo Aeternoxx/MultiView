@@ -1,5 +1,9 @@
 import { app, BrowserWindow, screen, shell } from 'electron'
+import { spawn } from 'node:child_process'
+import { existsSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'path'
+import { createInterface } from 'node:readline'
 import { is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import type { StreamWindowPayload, StreamWindowUpdate } from '../shared/types'
@@ -98,10 +102,14 @@ function multiviewHasFocus(): boolean {
  * front restores them. Unpinned windows are normal desktop windows and are
  * never affected.
  *
+ * A minimized main window owns no focus even if Electron still reports it as
+ * focused: the miniatures must stay click-through while MultiView is out of
+ * the front, so the KWin watcher state participates here.
+ *
  * Electron has no global switch, so the state is applied to every window.
  */
 function applyPointerMode(): void {
-  const interactive = multiviewHasFocus()
+  const interactive = multiviewHasFocus() && !mainMinimized
 
   for (const entry of streamWindows.values()) {
     const { window } = entry
@@ -134,6 +142,72 @@ function schedulePointerMode(): void {
 
 app.on('browser-window-focus', schedulePointerMode)
 app.on('browser-window-blur', schedulePointerMode)
+
+/**
+ * KWin knows the real minimized state of a Wayland window; Electron keeps
+ * reporting the main window as focused while it is minimized, which would
+ * leave the miniatures interactive with MultiView out of the front. A tiny
+ * KWin scripting poll logs the state to the journal and a journalctl follower
+ * turns each line into a pointer-mode refresh.
+ */
+const MIN_WATCH_SCRIPT =
+  "(function(){var m=false;var l=workspace.windowList();for(var i=0;i<l.length;i++){if(l[i].caption=='MultiView')m=l[i].minimized;}console.warn('[MVmin] '+m);})();"
+
+let mainMinimized = false
+let minimizedWatcher: { timer: NodeJS.Timeout; reader: ReturnType<typeof spawn> } | null = null
+
+function startMinimizedWatcher(): void {
+  if (minimizedWatcher || process.platform !== 'linux') return
+
+  const script = join(tmpdir(), `multiview-min-${process.pid}.js`)
+  try {
+    writeFileSync(script, MIN_WATCH_SCRIPT)
+  } catch {
+    return
+  }
+
+  const tool = existsSync('/usr/bin/qdbus6') ? 'qdbus6' : 'qdbus'
+  const timer = setInterval(() => {
+    const load = spawn(
+      tool,
+      ['org.kde.KWin', '/Scripting', 'org.kde.kwin.Scripting.loadScript', script],
+      { stdio: 'ignore' }
+    )
+    load.on('error', () => undefined)
+    load.on('close', () => {
+      const start = spawn(tool, ['org.kde.KWin', '/Scripting', 'org.kde.kwin.Scripting.start'], {
+        stdio: 'ignore'
+      })
+      start.on('error', () => undefined)
+    })
+  }, 500)
+
+  const reader = spawn(
+    'journalctl',
+    ['--user', '-f', '-n', '0', '-o', 'cat', '-g', '\\[MVmin\\]'],
+    { stdio: ['ignore', 'pipe', 'ignore'] }
+  )
+  reader.on('error', () => undefined)
+  if (!reader.stdout) {
+    clearInterval(timer)
+    return
+  }
+
+  const lines = createInterface({ input: reader.stdout })
+  lines.on('line', (line) => {
+    const minimized = line.endsWith('true')
+    if (mainMinimized === minimized) return
+    mainMinimized = minimized
+    schedulePointerMode()
+  })
+
+  minimizedWatcher = { timer, reader }
+  app.once('before-quit', () => {
+    clearInterval(minimizedWatcher?.timer)
+    lines.close()
+    minimizedWatcher?.reader.kill()
+  })
+}
 
 function openExternalSafe(rawUrl: string): void {
   try {
@@ -215,6 +289,9 @@ export function createMainWindow(): BrowserWindow {
     minWidth: MAIN_MIN_WIDTH,
     minHeight: MAIN_MIN_HEIGHT,
     show: false,
+    // Matches the app background so the first paint is not a grey/white flash
+    // before the renderer CSS lands on cold starts.
+    backgroundColor: '#050609',
     autoHideMenuBar: true,
     icon,
     webPreferences: {
@@ -629,6 +706,7 @@ function pollStreamWindowHover(): void {
 
 function startHoverPolling(): void {
   if (hoverTimer) return
+  startMinimizedWatcher()
   hoverTimer = setInterval(pollStreamWindowHover, HOVER_POLL_MS)
 }
 

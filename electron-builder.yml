@@ -61,6 +61,9 @@ linux:
     - deb
   maintainer: Aeternoxx
   category: AudioVideo
+  # Derives the .desktop filename from desktopName so desktop environments
+  # link the app's windows to its launcher entry.
+  syncDesktopName: true
 appImage:
   artifactName: ${name}-${version}.${ext}
 npmRebuild: false

@@ -40,6 +40,13 @@ import {
   updateStreamWindow
 } from './windows'
 
+// Chromium disables VA-API on NVIDIA GPUs by default (crash guard). The flag
+// re-enables it so H265-only streams decode through nvidia_drv_video.so on
+// Linux; the feature only applies to NVIDIA GPUs, so it is a no-op elsewhere.
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('enable-features', 'VaapiOnNvidiaGPUs')
+}
+
 const APP_USER_MODEL_ID = 'com.aeternoxx.multiview'
 let broadcaster: BroadcastController | null = null
 let broadcastShutdown: Promise<void> | null = null
@@ -86,6 +93,12 @@ function isBroadcastCommand(value: unknown): value is BroadcastCommand {
       const paths = command.paths as Record<string, unknown>
       return typeof paths.obsConfig === 'string' && typeof paths.obsInstall === 'string'
     }
+    case 'gsrConfig':
+      return (
+        typeof command.url === 'string' &&
+        !!command.options &&
+        typeof command.options === 'object'
+      )
     default:
       return false
   }
