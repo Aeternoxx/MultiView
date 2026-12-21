@@ -5,6 +5,8 @@ import type {
   BroadcastPaths,
   BroadcastState,
   ImportedStreams,
+  SpectatorWindowAction,
+  SpectatorWindowStream,
   Stream,
   StreamWindowPayload,
   StreamWindowUpdate,
@@ -18,6 +20,16 @@ export type MultiviewApi = {
   getAppState: () => Promise<AppState>
   setMainMinimumWidth: (width: number) => Promise<void>
   openStreamWindow: (stream: StreamWindowPayload) => Promise<void>
+  openSpectatorWindow: (streams: SpectatorWindowStream[]) => Promise<void>
+  updateSpectatorWindow: (streams: SpectatorWindowStream[]) => Promise<void>
+  getSpectatorWindowStreams: () => Promise<SpectatorWindowStream[]>
+  closeSpectatorWindow: (returnToApp: boolean) => Promise<void>
+  setSpectatorWindowPinned: (pinned: boolean) => Promise<void>
+  toggleSpectatorWindowFullscreen: () => Promise<void>
+  spectatorWindowAction: (action: SpectatorWindowAction) => Promise<void>
+  onSpectatorWindowStreams: (callback: (streams: SpectatorWindowStream[]) => void) => () => void
+  onSpectatorWindowClosed: (callback: (returned: boolean) => void) => () => void
+  onSpectatorWindowAction: (callback: (action: SpectatorWindowAction) => void) => () => void
   closeStreamWindow: (id: string) => Promise<void>
   returnToApp: (id: string) => Promise<void>
   setStreamWindowAspectRatio: (id: string, ratio: number) => Promise<void>

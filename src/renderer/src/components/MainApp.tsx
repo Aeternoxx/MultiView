@@ -7,7 +7,7 @@ import {
   useSyncExternalStore,
   type PointerEvent as ReactPointerEvent
 } from 'react'
-import type { AppState, AudioState, Stream } from '@shared/types'
+import type { AppState, AudioState, SpectatorWindowStream, Stream } from '@shared/types'
 import { useI18n, type TranslationKey } from '../i18n'
 import { usePersistentState } from '../hooks/usePersistentState'
 import { useBroadcast } from '../hooks/useBroadcast'
@@ -90,6 +90,7 @@ export function MainApp(): React.JSX.Element {
   })
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [spectatorIds, setSpectatorIds] = useState<string[]>([])
+  const [spectatorFloating, setSpectatorFloating] = useState(false)
   const [streamDialog, setStreamDialog] = useState<StreamDialogState | null>(null)
   const [pendingRemoval, setPendingRemoval] = useState<Stream | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -131,6 +132,38 @@ export function MainApp(): React.JSX.Element {
     (id: string): AudioState => audioMap[id] ?? DEFAULT_AUDIO,
     [audioMap]
   )
+
+  const spectatorStreams = useMemo<SpectatorWindowStream[]>(
+    () =>
+      streams
+        .filter((stream) => spectatorIds.includes(stream.id))
+        .map((stream) => ({
+          ...stream,
+          audio: getAudio(stream.id),
+          aspectRatio: aspectRatios[stream.id] ?? DEFAULT_ASPECT_RATIO
+        })),
+    [streams, spectatorIds, getAudio, aspectRatios]
+  )
+
+  useEffect(() => {
+    if (spectatorFloating) {
+      void window.api.updateSpectatorWindow(spectatorStreams).catch((error) => {
+        console.error('[MultiView] Unable to update the floating spectator grid:', error)
+      })
+    }
+  }, [spectatorFloating, spectatorStreams])
+
+  const openSpectatorWindow = async (): Promise<void> => {
+    if (spectatorFloating || spectatorStreams.length === 0) return
+    setSpectatorFloating(true)
+    try {
+      await window.api.openSpectatorWindow(spectatorStreams)
+    } catch (error) {
+      setSpectatorFloating(false)
+      console.error('[MultiView] Unable to open the floating spectator grid:', error)
+      setNotice(t('stream.detachFailed'))
+    }
+  }
 
   const updateAudio = useCallback(
     (id: string, audio: AudioState): void => {
@@ -232,6 +265,38 @@ export function MainApp(): React.JSX.Element {
       offAudio()
     }
   }, [setAudioMap])
+
+  useEffect(() => {
+    const offClosed = window.api.onSpectatorWindowClosed((returned) => {
+      setSpectatorFloating(false)
+      if (returned) setView('spectator')
+    })
+    const offAction = window.api.onSpectatorWindowAction((action) => {
+      if (action.type === 'ratio') {
+        setAspectRatios((current) =>
+          current[action.id] === action.ratio
+            ? current
+            : {
+                ...current,
+                [action.id]: action.ratio
+              }
+        )
+      } else if (action.type === 'solo') {
+        soloStream(action.id)
+      } else {
+        const stream = streams.find((item) => item.id === action.id)
+        if (stream) {
+          invalidateProbeCache(stream.url)
+          setAvailability(stream.url, 'checking')
+        }
+        setSpectatorIds((current) => current.filter((id) => id !== action.id))
+      }
+    })
+    return () => {
+      offClosed()
+      offAction()
+    }
+  }, [soloStream, streams])
 
   const deleteStream = (id: string): void => {
     if (detachedIds.includes(id)) void window.api.closeStreamWindow(id)
@@ -924,6 +989,9 @@ export function MainApp(): React.JSX.Element {
         onSolo={soloStream}
         onAspectRatio={(id, ratio) => setAspectRatios((current) => ({ ...current, [id]: ratio }))}
         onOpenLibrary={() => setView('library')}
+        floating={spectatorFloating}
+        onFloat={() => void openSpectatorWindow()}
+        onReturn={() => void window.api.closeSpectatorWindow(true)}
       />
       <BroadcastPage visible={view === 'broadcast'} iceServers={iceServers} broadcast={broadcast} />
       <Footer version={appState.version} update={update} />

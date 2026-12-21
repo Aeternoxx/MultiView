@@ -20,6 +20,14 @@ export type StreamWindowPayload = {
   pinned?: boolean
 }
 
+export type SpectatorWindowStream = Stream & {
+  audio: AudioState
+  aspectRatio: number
+}
+
+export type SpectatorWindowAction =
+  { type: 'stop' | 'solo'; id: StreamId } | { type: 'ratio'; id: StreamId; ratio: number }
+
 /** A library edit pushed to an open miniature: name and/or url, always sanitized. */
 export type StreamWindowUpdate = {
   id: StreamId

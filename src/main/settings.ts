@@ -6,6 +6,8 @@ export type SavedBounds = { x?: number; y?: number; width: number; height: numbe
 
 export type WindowSettings = {
   main?: SavedBounds
+  spectator?: SavedBounds
+  spectatorPinned?: boolean
   streams?: Record<string, SavedBounds>
   pinned?: Record<string, boolean>
 }
@@ -49,6 +51,10 @@ function sanitizeSettings(value: unknown): WindowSettings {
 
   const main = sanitizeBounds(raw.main)
   if (main) settings.main = main
+
+  const spectator = sanitizeBounds(raw.spectator)
+  if (spectator) settings.spectator = spectator
+  if (typeof raw.spectatorPinned === 'boolean') settings.spectatorPinned = raw.spectatorPinned
 
   if (raw.streams && typeof raw.streams === 'object') {
     const streams: Record<string, SavedBounds> = {}
@@ -118,6 +124,8 @@ export function resetLayout(): void {
   updateSettings((settings) => {
     delete settings.streams
     delete settings.pinned
+    delete settings.spectator
+    delete settings.spectatorPinned
   })
 }
 

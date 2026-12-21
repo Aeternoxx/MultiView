@@ -7,6 +7,8 @@ import type {
   AudioState,
   BroadcastCommand,
   ImportedStreams,
+  SpectatorWindowStream,
+  SpectatorWindowAction,
   Stream,
   StreamWindowPayload,
   StreamWindowUpdate
@@ -25,18 +27,25 @@ import {
 } from './updater'
 import {
   closeAllStreamWindows,
+  closeSpectatorWindow,
   closeStreamWindow,
   createMainWindow,
   forgetStreamLayout,
   getMainWindow,
+  getSpectatorWindowStreams,
   isKnownSender,
+  isSpectatorSender,
+  openSpectatorWindow,
   openStreamWindow,
   returnStreamToApp,
   sendToMain,
   setMainMinimumWidth,
   setStreamAspectRatio,
   setStreamPinned,
+  setSpectatorWindowPinned,
+  toggleSpectatorFullscreen,
   toggleStreamFullscreen,
+  updateSpectatorWindow,
   updateStreamWindow
 } from './windows'
 
@@ -133,6 +142,39 @@ function isHttpUrl(value: unknown): value is string {
   } catch {
     return false
   }
+}
+
+function sanitizeSpectatorStreams(value: unknown): SpectatorWindowStream[] | null {
+  if (!Array.isArray(value)) return null
+  const streams: SpectatorWindowStream[] = []
+  const ids = new Set<string>()
+  for (const item of value) {
+    if (!item || typeof item !== 'object') return null
+    const stream = item as Record<string, unknown>
+    if (typeof stream.id !== 'string' || !stream.id || ids.has(stream.id) || !isHttpUrl(stream.url))
+      return null
+    const audio = stream.audio as Partial<AudioState> | undefined
+    ids.add(stream.id)
+    streams.push({
+      id: stream.id,
+      name: sanitizeName(stream.name, `Flux ${streams.length + 1}`),
+      url: stream.url,
+      audio: {
+        volume:
+          typeof audio?.volume === 'number' && Number.isFinite(audio.volume)
+            ? Math.min(100, Math.max(0, audio.volume))
+            : 70,
+        muted: audio?.muted !== false
+      },
+      aspectRatio:
+        typeof stream.aspectRatio === 'number' &&
+        Number.isFinite(stream.aspectRatio) &&
+        stream.aspectRatio > 0
+          ? stream.aspectRatio
+          : 16 / 9
+    })
+  }
+  return streams
 }
 
 function sanitizeImportedStreams(value: unknown): ImportedStreams {
@@ -255,6 +297,51 @@ function registerIpcHandlers(): void {
 
   handle('open-stream-window', (_event, payload: StreamWindowPayload) => {
     openStreamWindow(payload)
+  })
+
+  handle('open-spectator-window', (event, payload: unknown) => {
+    if (event.sender.id !== getMainWindow()?.webContents.id) return
+    const streams = sanitizeSpectatorStreams(payload)
+    if (!streams?.length) throw new Error('invalid-spectator-streams')
+    openSpectatorWindow(streams)
+  })
+
+  handle('update-spectator-window', (event, payload: unknown) => {
+    if (event.sender.id !== getMainWindow()?.webContents.id) return
+    const streams = sanitizeSpectatorStreams(payload)
+    if (streams) updateSpectatorWindow(streams)
+  })
+
+  handle('get-spectator-window-streams', (event) =>
+    isSpectatorSender(event.sender.id) ? getSpectatorWindowStreams() : []
+  )
+
+  handle('close-spectator-window', (event, returnToApp: unknown) => {
+    if (isSpectatorSender(event.sender.id) || event.sender.id === getMainWindow()?.webContents.id)
+      closeSpectatorWindow(returnToApp === true)
+  })
+
+  handle('set-spectator-window-pinned', (event, pinned: unknown) => {
+    if (isSpectatorSender(event.sender.id) && typeof pinned === 'boolean')
+      setSpectatorWindowPinned(pinned)
+  })
+
+  handle('toggle-spectator-window-fullscreen', (event) => {
+    if (isSpectatorSender(event.sender.id)) toggleSpectatorFullscreen()
+  })
+
+  handle('spectator-window-action', (event, action: unknown) => {
+    if (!isSpectatorSender(event.sender.id) || !action || typeof action !== 'object') return
+    const candidate = action as Record<string, unknown>
+    const { id, type, ratio } = candidate
+    if (typeof id !== 'string' || !getSpectatorWindowStreams().some((stream) => stream.id === id))
+      return
+    let update: SpectatorWindowAction
+    if (type === 'stop' || type === 'solo') update = { id, type }
+    else if (type === 'ratio' && typeof ratio === 'number' && Number.isFinite(ratio) && ratio > 0)
+      update = { id, type, ratio }
+    else return
+    sendToMain('spectator-window-action', update)
   })
 
   handle('close-stream-window', (_event, id: unknown) => {

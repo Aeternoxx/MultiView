@@ -1,19 +1,11 @@
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type Dispatch,
-  type SetStateAction
-} from 'react'
+import { useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react'
 import type { AudioState, Stream } from '@shared/types'
 import { useStreamAvailability } from '../hooks/useStreamAvailability'
 import { useI18n } from '../i18n'
 import { getAvailability, subscribeAvailability } from '../lib/availability'
 import { clearProbeCache } from '../lib/probe'
-import { fitSpectatorGrid } from '../lib/spectatorGrid'
 import { Icon } from './Icon'
-import { StreamCard } from './StreamCard'
+import { SpectatorGrid } from './SpectatorGrid'
 
 type SpectatorChoiceProps = {
   stream: Stream
@@ -75,6 +67,9 @@ type SpectatorPageProps = {
   onSolo: (id: string) => void
   onAspectRatio: (id: string, aspectRatio: number) => void
   onOpenLibrary: () => void
+  floating: boolean
+  onFloat: () => void
+  onReturn: () => void
 }
 
 export function SpectatorPage({
@@ -88,14 +83,14 @@ export function SpectatorPage({
   onAudioChange,
   onSolo,
   onAspectRatio,
-  onOpenLibrary
+  onOpenLibrary,
+  floating,
+  onFloat,
+  onReturn
 }: SpectatorPageProps): React.JSX.Element {
   const { t } = useI18n()
-  const gridRef = useRef<HTMLDivElement>(null)
-  const [bounds, setBounds] = useState({ width: 0, height: 0 })
   const [refreshTick, setRefreshTick] = useState(0)
   const selected = streams.filter((stream) => selectedIds.includes(stream.id))
-  const unmuted = selected.filter((stream) => !getAudio(stream.id).muted)
   const availableCount = useSyncExternalStore(
     subscribeAvailability,
     () =>
@@ -103,31 +98,6 @@ export function SpectatorPage({
         (stream) => !selectedIds.includes(stream.id) && getAvailability(stream.url) === 'online'
       ).length,
     () => 0
-  )
-
-  useLayoutEffect(() => {
-    const grid = gridRef.current
-    if (!visible || !grid) return
-
-    const measure = (): void => {
-      const width = grid.clientWidth
-      const height = grid.clientHeight
-      if (width > 0 && height > 0) {
-        setBounds((current) =>
-          current.width === width && current.height === height ? current : { width, height }
-        )
-      }
-    }
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(grid)
-    return () => observer.disconnect()
-  }, [visible])
-
-  const layout = fitSpectatorGrid(
-    bounds.width,
-    bounds.height,
-    selected.map((stream) => aspectRatios[stream.id] ?? 16 / 9)
   )
 
   const changeSelection = (id: string, checked: boolean): void => {
@@ -167,16 +137,27 @@ export function SpectatorPage({
           <h2>{t('tabs.spectator')}</h2>
           <p>{t('spectator.count', { count: selected.length })}</p>
         </div>
-        <button
-          className="secondary-button"
-          type="button"
-          onClick={refresh}
-          disabled={streams.length === 0}
-          title={t('library.refreshHint')}
-        >
-          <Icon name="refresh" size={14} />
-          {t('library.refresh')}
-        </button>
+        <div className="spectator-heading-actions">
+          <button
+            className="secondary-button"
+            type="button"
+            onClick={floating ? onReturn : onFloat}
+            disabled={!floating && selected.length === 0}
+          >
+            <Icon name={floating ? 'back' : 'detach'} size={14} />
+            {t(floating ? 'stream.detached.return' : 'spectator.float')}
+          </button>
+          <button
+            className="secondary-button"
+            type="button"
+            onClick={refresh}
+            disabled={streams.length === 0}
+            title={t('library.refreshHint')}
+          >
+            <Icon name="refresh" size={14} />
+            {t('library.refresh')}
+          </button>
+        </div>
       </div>
       <div className="spectator-layout">
         <aside className="spectator-picker" aria-label={t('spectator.streams')}>
@@ -219,37 +200,39 @@ export function SpectatorPage({
             ))}
           </div>
         </aside>
-        <div className="spectator-grid" ref={gridRef}>
-          {selected.length === 0 ? (
-            <div className="spectator-empty">
-              <Icon name="grid" size={32} />
-              <h3>{t('spectator.empty')}</h3>
-              <p>{t(streams.length === 0 ? 'spectator.noStreams' : 'spectator.choose')}</p>
-              {streams.length === 0 && (
-                <button className="primary-button" onClick={onOpenLibrary}>
-                  {t('live.empty.action')}
-                </button>
-              )}
-            </div>
-          ) : visible && layout ? (
-            selected.map((stream, index) => (
-              <div key={stream.id} className="spectator-tile" style={layout.tiles[index]}>
-                <StreamCard
-                  stream={stream}
-                  audio={getAudio(stream.id)}
-                  solo={unmuted.length === 1 && unmuted[0].id === stream.id}
-                  layout="spectator"
-                  iceServers={iceServers}
-                  onStop={stop}
-                  onUnavailable={stop}
-                  onAudioChange={onAudioChange}
-                  onSolo={onSolo}
-                  onAspectRatio={onAspectRatio}
-                />
+        {floating ? (
+          <div className="spectator-empty">
+            <Icon name="detach" size={32} />
+            <h3>{t('spectator.floating')}</h3>
+            <button type="button" className="secondary-button" onClick={onReturn}>
+              {t('stream.detached.return')}
+            </button>
+          </div>
+        ) : (
+          <SpectatorGrid
+            visible={visible}
+            streams={selected}
+            aspectRatios={aspectRatios}
+            iceServers={iceServers}
+            getAudio={getAudio}
+            onAudioChange={onAudioChange}
+            onSolo={onSolo}
+            onAspectRatio={onAspectRatio}
+            onStop={stop}
+            empty={
+              <div className="spectator-empty">
+                <Icon name="grid" size={32} />
+                <h3>{t('spectator.empty')}</h3>
+                <p>{t(streams.length === 0 ? 'spectator.noStreams' : 'spectator.choose')}</p>
+                {streams.length === 0 && (
+                  <button className="primary-button" onClick={onOpenLibrary}>
+                    {t('live.empty.action')}
+                  </button>
+                )}
               </div>
-            ))
-          ) : null}
-        </div>
+            }
+          />
+        )}
       </div>
     </section>
   )

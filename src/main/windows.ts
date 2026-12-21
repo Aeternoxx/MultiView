@@ -3,13 +3,15 @@ import { join } from 'path'
 import { watchKwinMinimized } from './linux-window-focus'
 import { is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import type { StreamWindowPayload, StreamWindowUpdate } from '../shared/types'
+import type {
+  SpectatorWindowStream,
+  StreamWindowPayload,
+  StreamWindowUpdate
+} from '../shared/types'
 import { clearStreamLayout, isPinned, readSettings, setPinned, updateSettings } from './settings'
 
-type StreamWindowEntry = {
+type FloatingWindowEntry = {
   window: BrowserWindow
-  ratio: number | null
-  lastBounds: Electron.Rectangle
   returning: boolean
   hovered: boolean
   pinned: boolean
@@ -18,7 +20,21 @@ type StreamWindowEntry = {
   clickThrough: boolean
 }
 
+type StreamWindowEntry = FloatingWindowEntry & {
+  ratio: number | null
+  lastBounds: Electron.Rectangle
+}
+
+type SpectatorWindowEntry = FloatingWindowEntry & { streams: SpectatorWindowStream[] }
+
 const streamWindows = new Map<string, StreamWindowEntry>()
+let spectatorWindow: SpectatorWindowEntry | null = null
+
+function floatingWindows(): FloatingWindowEntry[] {
+  return spectatorWindow
+    ? [...streamWindows.values(), spectatorWindow]
+    : [...streamWindows.values()]
+}
 
 let mainWindow: BrowserWindow | null = null
 let mainMinimized = false
@@ -64,7 +80,7 @@ export function isKnownSender(webContentsId: number): boolean {
     return true
   }
 
-  for (const entry of streamWindows.values()) {
+  for (const entry of floatingWindows()) {
     if (!entry.window.isDestroyed() && entry.window.webContents.id === webContentsId) return true
   }
 
@@ -93,7 +109,7 @@ function multiviewHasFocus(): boolean {
   )
     return true
 
-  for (const entry of streamWindows.values()) {
+  for (const entry of floatingWindows()) {
     if (!entry.window.isDestroyed() && entry.window.isFocused()) return true
   }
 
@@ -116,7 +132,7 @@ function multiviewHasFocus(): boolean {
 function applyPointerMode(): void {
   const interactive = multiviewHasFocus()
 
-  for (const entry of streamWindows.values()) {
+  for (const entry of floatingWindows()) {
     const { window } = entry
     if (window.isDestroyed()) continue
 
@@ -372,6 +388,48 @@ function enforceRatio(entry: StreamWindowEntry, id: string): void {
   persistStreamBounds(entry, id)
 }
 
+function initializeFloatingWindow(entry: FloatingWindowEntry): void {
+  const { window } = entry
+  hardenWindow(window)
+  startHoverPolling()
+
+  window.setAlwaysOnTop(entry.pinned, 'screen-saver')
+  window.setSkipTaskbar(entry.pinned)
+  applyPointerMode()
+
+  window.on('show', () => {
+    if (!window.isDestroyed() && entry.pinned) window.setAlwaysOnTop(true, 'screen-saver')
+  })
+  window.on('page-title-updated', (event) => event.preventDefault())
+
+  const reportFullscreen = (): void => {
+    if (window.isDestroyed()) return
+    const fullscreen = window.isFullScreen()
+    if (fullscreen === entry.fullscreen) return
+    entry.fullscreen = fullscreen
+    entry.hovered = false
+    window.webContents.send('stream-window-hover', false)
+    window.webContents.send('stream-window-fullscreen', fullscreen)
+  }
+  window.on('enter-full-screen', reportFullscreen)
+  window.on('leave-full-screen', reportFullscreen)
+
+  window.webContents.on('did-finish-load', () => {
+    entry.hovered = false
+    applyPointerMode()
+    window.webContents.send('stream-window-pointer-mode', entry.clickThrough)
+  })
+}
+
+function stopFloatingPollingIfEmpty(): void {
+  if (streamWindows.size !== 0 || spectatorWindow) return
+  stopHoverPolling()
+  if (focusTimer) {
+    clearTimeout(focusTimer)
+    focusTimer = null
+  }
+}
+
 export function openStreamWindow(payload: StreamWindowPayload): void {
   if (
     !payload ||
@@ -438,60 +496,16 @@ export function openStreamWindow(payload: StreamWindowPayload): void {
   }
 
   streamWindows.set(payload.id, entry)
-  hardenWindow(window)
-  startHoverPolling()
-
-  window.setAlwaysOnTop(pinned, 'screen-saver')
-  window.setSkipTaskbar(pinned)
-  applyPointerMode()
-
-  // Keep detached video windows above other applications, including games.
-  window.on('show', () => {
-    if (!window.isDestroyed() && entry.pinned) {
-      window.setAlwaysOnTop(true, 'screen-saver')
-    }
-  })
+  initializeFloatingWindow(entry)
 
   window.on('move', () => persistStreamBounds(entry, payload.id))
   window.on('resize', () => enforceRatio(entry, payload.id))
-  window.on('page-title-updated', (event) => event.preventDefault())
-
-  // Fullscreen is the one mode the frameless page cannot observe itself: the
-  // renderer is told so the button can show the matching icon, and the hover
-  // state is reset because the poll recomputes it from the fullscreen bands.
-  const reportFullscreen = (): void => {
-    const fullscreen = window.isFullScreen()
-    if (window.isDestroyed() || fullscreen === entry.fullscreen) return
-
-    entry.fullscreen = fullscreen
-    entry.hovered = false
-    window.webContents.send('stream-window-hover', false)
-    window.webContents.send('stream-window-fullscreen', fullscreen)
-  }
-
-  window.on('enter-full-screen', reportFullscreen)
-  window.on('leave-full-screen', reportFullscreen)
-
-  // The renderer starts with no hover state: force the next poll to send it.
-  window.webContents.on('did-finish-load', () => {
-    entry.hovered = false
-    entry.clickThrough = false
-    applyPointerMode()
-  })
-
   window.on('closed', () => {
     if (streamWindows.get(payload.id) === entry) {
       streamWindows.delete(payload.id)
     }
 
-    if (streamWindows.size === 0) {
-      stopHoverPolling()
-
-      if (focusTimer) {
-        clearTimeout(focusTimer)
-        focusTimer = null
-      }
-    }
+    stopFloatingPollingIfEmpty()
 
     if (!entry.returning && getMainWindow()) {
       sendToMain('stream-window-closed', payload.id)
@@ -507,6 +521,118 @@ export function openStreamWindow(payload: StreamWindowPayload): void {
     streamMuted: muted ? '1' : '0',
     streamPinned: pinned ? '1' : '0'
   })
+}
+
+export function isSpectatorSender(id: number): boolean {
+  const window = spectatorWindow?.window
+  return Boolean(window && !window.isDestroyed() && window.webContents.id === id)
+}
+
+export function getSpectatorWindowStreams(): SpectatorWindowStream[] {
+  return spectatorWindow?.streams ?? []
+}
+
+export function updateSpectatorWindow(streams: SpectatorWindowStream[]): void {
+  const entry = spectatorWindow
+  if (!entry || entry.window.isDestroyed()) return
+  entry.streams = streams
+  entry.window.webContents.send('spectator-window-streams', streams)
+}
+
+export function openSpectatorWindow(streams: SpectatorWindowStream[]): void {
+  if (spectatorWindow && !spectatorWindow.window.isDestroyed()) {
+    updateSpectatorWindow(streams)
+    spectatorWindow.window.show()
+    spectatorWindow.window.focus()
+    return
+  }
+
+  const settings = readSettings()
+  const bounds = safeBounds(settings.spectator, { width: 900, height: 560 })
+  const pinned = settings.spectatorPinned ?? true
+  const window = new BrowserWindow({
+    ...bounds,
+    minWidth: 360,
+    minHeight: 230,
+    show: false,
+    frame: false,
+    title: 'MultiView — Spectator',
+    backgroundColor: '#050609',
+    icon,
+    useContentSize: true,
+    autoHideMenuBar: true,
+    skipTaskbar: pinned,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: true
+    }
+  })
+  const entry: SpectatorWindowEntry = {
+    window,
+    streams,
+    returning: false,
+    hovered: false,
+    pinned,
+    fullscreen: false,
+    clickThrough: false
+  }
+  spectatorWindow = entry
+  initializeFloatingWindow(entry)
+
+  const persistBounds = (): void => {
+    if (window.isMinimized() || window.isMaximized() || window.isFullScreen()) return
+    const bounds = window.getBounds()
+    if (onScreen(bounds))
+      updateSettings((settings) => {
+        settings.spectator = bounds
+      })
+  }
+  window.on('move', persistBounds)
+  window.on('resize', persistBounds)
+  window.on('ready-to-show', () => window.show())
+  window.on('closed', () => {
+    if (spectatorWindow !== entry) return
+    spectatorWindow = null
+    stopFloatingPollingIfEmpty()
+    sendToMain('spectator-window-closed', entry.returning)
+    if (entry.returning) {
+      const main = getMainWindow()
+      if (main) {
+        if (main.isMinimized()) main.restore()
+        main.show()
+        main.focus()
+      }
+    }
+  })
+  window.webContents.on('did-fail-load', (_event, code, _description, _url, isMainFrame) => {
+    if (isMainFrame && code !== -3 && !window.isDestroyed()) window.close()
+  })
+
+  loadRenderer(window, { spectatorPopup: '1', spectatorPinned: pinned ? '1' : '0' })
+}
+
+export function closeSpectatorWindow(returnToApp: boolean): void {
+  const entry = spectatorWindow
+  if (!entry || entry.window.isDestroyed()) return
+  entry.returning = returnToApp
+  entry.window.close()
+}
+
+export function setSpectatorWindowPinned(pinned: boolean): void {
+  const entry = spectatorWindow
+  if (!entry || entry.window.isDestroyed()) return
+  updateSettings((settings) => {
+    settings.spectatorPinned = pinned
+  })
+  entry.pinned = pinned
+  entry.window.setAlwaysOnTop(pinned, 'screen-saver')
+  entry.window.setSkipTaskbar(pinned)
+  applyPointerMode()
+}
+
+export function toggleSpectatorFullscreen(): void {
+  const window = spectatorWindow?.window
+  if (window && !window.isDestroyed()) window.setFullScreen(!window.isFullScreen())
 }
 
 export function closeStreamWindow(id: string): void {
@@ -601,6 +727,10 @@ export function closeAllStreamWindows(): void {
   }
 
   streamWindows.clear()
+
+  const spectator = spectatorWindow
+  spectatorWindow = null
+  if (spectator && !spectator.window.isDestroyed()) spectator.window.destroy()
 }
 
 export function forgetStreamLayout(id: string): void {
@@ -623,7 +753,7 @@ function pollStreamWindowHover(): void {
     lastCursorMovedAt = Date.now()
   }
 
-  for (const entry of streamWindows.values()) {
+  for (const entry of floatingWindows()) {
     const { window } = entry
     if (window.isDestroyed()) continue
 
