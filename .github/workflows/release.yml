@@ -1,0 +1,123 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Validate release version and choose channel
+        id: channel
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          lock_version=$(node -p "require('./package-lock.json').version")
+          tag="$GITHUB_REF_NAME"
+          if [ "$tag" != "v$version" ] || [ "$lock_version" != "$version" ]; then
+            echo "Release tag, package.json and package-lock.json must have the same version." >&2
+            exit 1
+          fi
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.(0|[1-9][0-9]*)(-[0-9A-Za-z.]+)?$ ]]; then
+            { echo "name=beta"; echo "prerelease=true"; echo "latest=false"; } >> "$GITHUB_OUTPUT"
+          elif [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            { echo "name=latest"; echo "prerelease=false"; echo "latest=true"; } >> "$GITHUB_OUTPUT"
+          else
+            echo "Only stable and numbered beta releases are supported." >&2
+            exit 1
+          fi
+
+      - name: Pick the release notes
+        id: notes
+        shell: bash
+        run: |
+          notes="docs/release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$notes" ]; then
+            cp "$notes" release-notes.md
+            echo "file=release-notes.md" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::no ${notes}: this release will only carry the commit list"
+          fi
+
+      - name: Build AppImage and deb
+        env:
+          UPDATE_CHANNEL: ${{ steps.channel.outputs.name }}
+        run: npm run build:linux -- --publish never "-c.publish.channel=$UPDATE_CHANNEL"
+
+      - name: Validate update artifacts
+        shell: bash
+        env:
+          UPDATE_CHANNEL: ${{ steps.channel.outputs.name }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          appimage="dist/multiview-$version.AppImage"
+          manifest="dist/$UPDATE_CHANNEL-linux.yml"
+          # The AppImage blockmap is embedded by electron-builder, so no
+          # separate .blockmap file exists for it.
+          if [ ! -f "$appimage" ] || [ ! -f "$manifest" ]; then
+            echo "Release AppImage or channel manifest is missing." >&2
+            exit 1
+          fi
+          # electron-builder also emits the other channel's manifest; drop it
+          # so only the channel being published reaches the release.
+          other=beta; [ "$UPDATE_CHANNEL" = "beta" ] && other=latest
+          rm -f "dist/$other-linux.yml"
+
+      # `body_path` and `generate_release_notes` cannot be combined, so the two
+      # cases are two steps: the only difference between them is the text.
+      - uses: softprops/action-gh-release@v2
+        if: ${{ steps.notes.outputs.file != '' }}
+        with:
+          name: MultiView ${{ github.ref_name }}
+          prerelease: ${{ steps.channel.outputs.prerelease }}
+          make_latest: ${{ steps.channel.outputs.latest }}
+          fail_on_unmatched_files: true
+          body_path: ${{ steps.notes.outputs.file }}
+          files: |
+            dist/*.AppImage
+            dist/*.deb
+            dist/${{ steps.channel.outputs.name }}-linux.yml
+
+      - uses: softprops/action-gh-release@v2
+        if: ${{ steps.notes.outputs.file == '' }}
+        with:
+          name: MultiView ${{ github.ref_name }}
+          prerelease: ${{ steps.channel.outputs.prerelease }}
+          make_latest: ${{ steps.channel.outputs.latest }}
+          fail_on_unmatched_files: true
+          # No notes were written for this tag. Publish anyway rather than
+          # leave the tag with no downloadable release at all.
+          generate_release_notes: true
+          files: |
+            dist/*.AppImage
+            dist/*.deb
+            dist/${{ steps.channel.outputs.name }}-linux.yml
+
+      # Trim only the channel being published, preserving the other channel.
+      - name: Trim old releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPDATE_CHANNEL: ${{ steps.channel.outputs.name }}
+        run: |
+          if [ "$UPDATE_CHANNEL" = "beta" ]; then flag=prerelease; else flag=stable; fi
+          gh api --paginate --slurp "repos/${{ github.repository }}/releases?per_page=100" \
+            | jq -r --arg flag "$flag" '.[] | .[] | select(($flag == "prerelease" and .prerelease) or ($flag == "stable" and (.prerelease | not))) | .tag_name' \
+            | sort -r | tail -n +4 | while read -r tag; do
+              gh release delete "$tag" --yes
+            done

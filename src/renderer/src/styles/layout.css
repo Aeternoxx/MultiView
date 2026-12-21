@@ -1,0 +1,790 @@
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+/* No band: brand, tabs, ON AIR and settings share one row that sits on the
+   pane's top edge. */
+.topbar {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 10px 28px 0;
+}
+
+/* Absolutely centred over the band so brand and actions widths never
+   shift the tab group off the window's midline. The row carries the
+   outline's top rule itself, so tabs and line can never drift apart. */
+.topbar-tabs {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  justify-content: center;
+  padding: 0;
+  border-bottom: 1px solid #383d49;
+}
+
+.brand {
+  align-self: flex-start;
+  margin-top: -20px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.brand-icon {
+  display: block;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.brand h1 {
+  font-size: 19px;
+  letter-spacing: -0.5px;
+}
+
+.brand p {
+  margin-top: 3px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.topbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  align-self: flex-start;
+  margin-top: -12px;
+}
+
+/* Matches the height of the "add stream" button for a coherent toolbar. */
+.topbar-settings {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+}
+
+/* Old radio-studio ON AIR sign: grey plate when idle, glowing red when live. */
+.on-air {
+  padding: 3px 10px;
+  border: 2px solid #565b66;
+  border-radius: 4px;
+  background: rgba(86, 91, 102, 0.12);
+  color: #8a8f99;
+  font-family: var(--mono, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+}
+
+.on-air.is-live {
+  border-color: #ff4444;
+  background: rgba(255, 68, 68, 0.14);
+  color: #ff5555;
+  box-shadow:
+    0 0 10px rgba(255, 68, 68, 0.55),
+    inset 0 0 6px rgba(255, 68, 68, 0.35);
+  text-shadow: 0 0 8px rgba(255, 85, 85, 0.9);
+}
+
+.workspace {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px 28px 12px;
+}
+
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.section-heading h2 {
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.section-heading p {
+  margin-top: 5px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.broadcast-content {
+  display: grid;
+  gap: 16px;
+  max-width: 860px;
+}
+
+.broadcast-card {
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-card);
+}
+
+.broadcast-card h3 {
+  margin-bottom: 15px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.broadcast-path {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.broadcast-path input,
+.broadcast-path select {
+  flex: 1;
+  min-width: 0;
+}
+
+.broadcast-path select:focus {
+  border-color: #7669fa;
+}
+
+.broadcast-times {
+  align-self: center;
+  opacity: 0.7;
+}
+
+.broadcast-card .broadcast-group {
+  margin: 16px 0 8px;
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.broadcast-content-wide {
+  max-width: none;
+}
+
+.broadcast-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 28px;
+  align-items: start;
+}
+
+.broadcast-col {
+  min-width: 0;
+}
+
+.broadcast-section {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.broadcast-section .broadcast-group {
+  margin-top: 0;
+}
+
+.broadcast-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  opacity: inherit;
+  cursor: pointer;
+}
+
+.broadcast-caret {
+  display: inline-block;
+  transition: transform 0.15s ease;
+}
+
+.broadcast-caret.is-collapsed {
+  transform: rotate(-90deg);
+}
+
+/* Launch buttons keep to the right of the selection bar. */
+.selection-bar .push-right {
+  margin-left: auto;
+}
+
+/* Second row under the action buttons: profile picker on the left, then
+   "Save As" and "Delete" to its right. */
+.broadcast-profile-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.broadcast-profile-select {
+  height: 38px;
+  max-width: 160px;
+  border: 1px solid #383d49;
+  border-radius: 8px;
+  background: #181b22;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.broadcast-cmd {
+  /* Four blank lines of this text separate it from the config below. */
+  margin: 10px 0 6em;
+  font-family: var(--mono, monospace);
+  font-size: 0.72rem;
+  line-height: 1.5;
+  word-break: break-all;
+  opacity: 0.75;
+}
+
+.preview-switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin-bottom: 12px;
+}
+
+.preview-switches label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.preview-switches input {
+  appearance: none;
+  width: 32px;
+  height: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-input);
+  cursor: pointer;
+  position: relative;
+}
+
+.preview-switches input::before {
+  content: '';
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  top: 2px;
+  left: 2px;
+  background: var(--text-dim);
+  border-radius: 50%;
+}
+
+.preview-switches input:checked {
+  background: #7669fa;
+}
+
+.preview-switches input:checked::before {
+  left: 16px;
+  background: white;
+}
+
+/* ---------- View tabs ---------- */
+
+/* One framed panel holds the tab row and the view it switches: the outline
+   the tabs hang from is the panel's own top edge. */
+/* QTabWidget look (as in basalt-o-matic): the pane is bordered on three
+   sides, the tab bar draws the fourth (top) edge, and the active tab merges
+   with the pane by covering that edge under itself. */
+.view-frame {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  margin: 16px 28px 24px;
+}
+
+/* The pane carries the sides and bottom of the outline; the tab row sits
+   above it so no border runs beside the tabs. */
+.view-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid #383d49;
+  border-top: none;
+  border-radius: 0 0 10px 10px;
+  overflow: hidden;
+}
+
+/* Tabs sit centred on the pane's top edge: the row overlaps that border by
+   one pixel so each folder stands on the panel's outline, as sketched. */
+.view-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 28px;
+  margin-bottom: -1px;
+}
+
+/* Each tab keeps its folder outline (the "button" head) inside the framed
+   panel: top and side borders, open bottom so it merges with the panel. */
+/* Outlook ribbon tabs: flat until hovered, then a bordered folder for the
+   active one that reads as picked out of the band. */
+.view-tab {
+  display: inline-flex;
+  align-items: center;
+  /* Overlap the row's bottom rule by one pixel so each tab stands on it. */
+  margin-bottom: -1px;
+  padding: 12px 26px;
+  border: 1px solid #383d49;
+  border-radius: 6px 6px 0 0;
+  /* Window colour, so the top rule is hidden under each tab and the tab
+     reads as a notch of the single outline instead of a four-sided box. */
+  background: var(--bg);
+  color: var(--text-dim);
+  font-size: 14px;
+  font-weight: 600;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.view-tab:hover {
+  background: #14161c;
+  color: var(--text);
+}
+
+/* The active tab paints over the panel's top edge so its opening reads as
+   one piece with the pane, like the sketch's merged folder. */
+/* The selected tab drops its bottom edge so it merges with the outline. */
+.view-tab.active {
+  border-color: #383d49;
+  border-bottom: none;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* ---------- Library ---------- */
+
+.library-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Launch row shown between the heading and the list: the row is permanent
+   while streams exist (launch buttons disabled when nothing is selected),
+   so the heading buttons and the list never move. */
+.selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin: -8px 0 16px;
+}
+
+.selection-count {
+  color: var(--text-dim);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.library-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+  justify-content: start;
+}
+
+.library-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-card);
+  cursor: grab;
+  transition: border-color 120ms ease;
+}
+
+.library-row:active {
+  cursor: grabbing;
+}
+
+.library-row.dragging {
+  opacity: 0.5;
+}
+
+.library-row.selected {
+  border-color: #5b57c9;
+  background: #1b1d2e;
+}
+
+.row-select {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #8b80ff;
+  cursor: pointer;
+}
+
+.row-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.row-title h3 {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-playing {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border: 1px solid #3c3a67;
+  border-radius: 999px;
+  background: rgb(101 88 232 / 18%);
+  color: var(--accent-soft);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.row-url {
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library-row .status-line {
+  margin-top: 5px;
+}
+
+.row-status {
+  overflow: hidden;
+  color: #8f9dba;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  /* The probe message stays on a single line; long text is ellipsized. */
+  white-space: nowrap;
+}
+
+.row-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+}
+
+/* ---------- Live view ---------- */
+
+.live-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.stream-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 18px;
+  min-width: 0;
+}
+
+/*
+ * Fixed default tile width: enlarging the window reflows the grid (more
+ * columns) instead of zooming the video tiles. The resize grip stores an
+ * explicit width/height per stream; those tiles are frozen (inline
+ * `max-width: none`) and the workspace scrolls instead of shrinking them.
+ */
+.sortable-stream {
+  display: block;
+  flex: 0 0 440px;
+  width: 440px;
+  min-width: 280px;
+  max-width: 100%;
+}
+
+.sortable-stream[draggable='true'] {
+  cursor: grab;
+}
+
+.sortable-stream[draggable='true']:active {
+  cursor: grabbing;
+}
+
+.footer {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 48px;
+  padding: 9px 20px;
+  border-top: 1px solid var(--border-soft);
+  background: var(--bg-elev);
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.footer-left,
+.footer-right {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.footer-left strong {
+  color: var(--text);
+}
+
+.footer .version {
+  padding: 2px 6px;
+  border: 1px solid #3c4251;
+  border-radius: 5px;
+  color: #c6cbe0;
+  font-size: 11px;
+}
+
+.footer .beta-channel {
+  border-color: #9d7c37;
+  color: #e8c47e;
+}
+
+.footer .update-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border: 1px solid rgba(101, 88, 232, 0.55);
+  border-radius: 999px;
+  background: rgba(101, 88, 232, 0.16);
+  color: #b6aefe;
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.footer .update-pill:hover {
+  border-color: var(--accent-hover);
+  background: rgba(101, 88, 232, 0.3);
+  color: #e7eaf0;
+}
+
+.footer .update-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  box-shadow: 0 0 6px var(--accent-soft);
+}
+
+/* Downloading: a readout, nothing to click. */
+.footer .update-pill.is-busy {
+  cursor: default;
+}
+
+.footer .update-pill.is-busy:hover {
+  border-color: rgba(101, 88, 232, 0.55);
+  background: rgba(101, 88, 232, 0.16);
+  color: #b6aefe;
+}
+
+/* Installer on disk: the one click that applies the update. */
+.footer .update-pill.is-ready {
+  border-color: rgba(53, 208, 127, 0.55);
+  background: rgba(53, 208, 127, 0.14);
+  color: #9ff0c6;
+}
+
+.footer .update-pill.is-ready:hover {
+  border-color: var(--ok);
+  background: rgba(53, 208, 127, 0.26);
+  color: var(--text);
+}
+
+.footer .update-pill.is-ready .update-pill-dot {
+  background: var(--ok);
+  box-shadow: 0 0 6px var(--ok);
+}
+
+/* The updater gave up: clicking opens the release page instead. */
+.footer .update-pill.is-error {
+  border-color: rgba(230, 182, 76, 0.5);
+  background: rgba(230, 182, 76, 0.12);
+  color: #f0d9a2;
+}
+
+.footer .update-pill.is-error:hover {
+  border-color: var(--warn);
+  background: rgba(230, 182, 76, 0.22);
+  color: var(--text);
+}
+
+.footer .update-pill.is-error .update-pill-dot {
+  background: var(--warn);
+  box-shadow: 0 0 6px var(--warn);
+}
+
+.footer-tech {
+  color: var(--text-dim);
+}
+
+.footer-right {
+  margin-left: auto;
+  gap: 5px;
+}
+
+.footer-right button {
+  padding: 3px 5px;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.footer-right button.language-active {
+  color: #fff;
+  font-weight: 700;
+}
+
+.kofi-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+  color: #f0c9a6;
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.kofi-link img {
+  width: 21px;
+  height: 21px;
+  border-radius: 5px;
+  background: #fff;
+  object-fit: contain;
+}
+
+.empty-state {
+  display: flex;
+  min-height: 360px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  border: 1px dashed #383d49;
+  border-radius: 14px;
+  background: #14171d;
+  text-align: center;
+}
+
+.empty-icon {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  margin-bottom: 20px;
+  border: 1px solid #3c3a67;
+  border-radius: 16px;
+  background: #24213f;
+  color: var(--accent-soft);
+  font-size: 30px;
+}
+
+.empty-state h2 {
+  font-size: 17px;
+}
+
+.empty-state p {
+  max-width: 380px;
+  margin: 10px 0 22px;
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.form-error {
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+
+.modal-field input:focus {
+  border-color: #7669fa;
+}
+
+@media (max-width: 900px) {
+  .topbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .view-tabs {
+    padding: 12px 12px 0;
+  }
+}
+
+@media (max-width: 650px) {
+  .footer {
+    padding: 8px 10px;
+  }
+
+  .footer-left .footer-tech {
+    display: none;
+  }
+
+  .footer-right {
+    gap: 2px;
+  }
+}
