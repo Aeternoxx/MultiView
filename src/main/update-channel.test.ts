@@ -7,11 +7,13 @@ const mocks = vi.hoisted(() => ({
   check: vi.fn(),
   download: vi.fn(),
   install: vi.fn(),
-  setFeedURL: vi.fn()
+  setFeedURL: vi.fn(),
+  fetch: vi.fn()
 }))
 
 vi.mock('electron', () => ({
   app: { isPackaged: true },
+  net: { fetch: mocks.fetch },
   shell: { openExternal: vi.fn() }
 }))
 
@@ -65,6 +67,7 @@ beforeEach(async () => {
   mocks.readChannel.mockReturnValue('stable')
   mocks.check.mockResolvedValue({ isUpdateAvailable: false })
   mocks.download.mockResolvedValue(['installer.exe'])
+  mocks.fetch.mockRejectedValue(new Error('REST API unavailable in this test'))
   updater = await import('./updater')
   autoUpdater = (await import('electron-updater')).autoUpdater
   autoUpdater.currentVersion.prerelease.length = 0
@@ -144,6 +147,7 @@ describe('update channels', () => {
       .mockReturnValueOnce(check.promise)
       .mockResolvedValueOnce({ isUpdateAvailable: false })
     updater.initAutoUpdater(vi.fn())
+    await vi.waitFor(() => expect(mocks.check).toHaveBeenCalledOnce())
     const switched = updater.setUpdateChannel('stable')
     check.resolve(offer('1.4.0-beta.1'))
     await switched
@@ -222,5 +226,73 @@ describe('update channels', () => {
     expect(updater.acceptsUpdateVersion('beta', '1.4.0-rc.1')).toBe(false)
     expect(updater.acceptsUpdateVersion('beta', '1.4.0-beta.2')).toBe(true)
     expect(updater.acceptsUpdateVersion('stable', '1.4.0')).toBe(true)
+  })
+
+  it('uses the highest compatible stable manifest for a beta user even when newer Linux-only releases exist', async () => {
+    mocks.readChannel.mockReturnValue('beta')
+    mocks.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => [
+        {
+          tag_name: 'v1.6.3',
+          draft: false,
+          prerelease: false,
+          assets: [
+            { name: 'latest-linux.yml' },
+            { name: 'multiview-1.6.3.AppImage' },
+            { name: 'multiview_1.6.3_amd64.deb' }
+          ]
+        },
+        {
+          tag_name: 'v1.6.2',
+          draft: false,
+          prerelease: false,
+          assets: [{ name: 'latest.yml' }, { name: 'MultiView-1.6.2-setup.exe' }]
+        },
+        {
+          tag_name: 'v1.6.1-beta.3',
+          draft: false,
+          prerelease: true,
+          assets: [{ name: 'beta.yml' }, { name: 'MultiView-1.6.1-beta.3-setup.exe' }]
+        }
+      ]
+    })
+    mocks.check.mockResolvedValue(offer('1.6.2'))
+    updater.initAutoUpdater(vi.fn())
+    expect(await updater.checkForUpdate()).toMatchObject({
+      channel: 'beta',
+      phase: 'ready',
+      version: '1.6.2',
+      releaseUrl: 'https://github.com/Aeternoxx/MultiView/releases/tag/v1.6.2'
+    })
+    expect(mocks.setFeedURL).toHaveBeenLastCalledWith({
+      provider: 'generic',
+      url: 'https://github.com/Aeternoxx/MultiView/releases/download/v1.6.2/',
+      useMultipleRangeRequest: false
+    })
+    expect(autoUpdater.channel).toBe('latest')
+    expect(autoUpdater.allowDowngrade).toBe(false)
+    expect(mocks.download).toHaveBeenCalledOnce()
+  })
+
+  it('never downloads a manifest belonging to a different release', async () => {
+    mocks.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => [
+        {
+          tag_name: 'v1.6.2',
+          draft: false,
+          prerelease: false,
+          assets: [{ name: 'latest.yml' }, { name: 'MultiView-1.6.2-setup.exe' }]
+        }
+      ]
+    })
+    mocks.check.mockResolvedValue(offer('1.6.3'))
+    updater.initAutoUpdater(vi.fn())
+    expect(await updater.checkForUpdate()).toMatchObject({
+      phase: 'idle',
+      error: 'Update manifest version does not match the selected release'
+    })
+    expect(mocks.download).not.toHaveBeenCalled()
   })
 })

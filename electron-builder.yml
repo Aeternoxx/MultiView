@@ -3,7 +3,7 @@ productName: MultiView
 publish:
   provider: github
   owner: Aeternoxx
-  repo: Multiview
+  repo: MultiView
   channel: latest
 directories:
   buildResources: build

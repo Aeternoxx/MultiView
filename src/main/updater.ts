@@ -1,4 +1,4 @@
-import { app, shell } from 'electron'
+import { app, net, shell } from 'electron'
 import { autoUpdater, type CancellationToken } from 'electron-updater'
 import type { UpdateChannel, UpdateState } from '../shared/types'
 import { readUpdateChannel, writeUpdateChannel } from './update-preferences'
@@ -10,8 +10,16 @@ import {
   type UpdaterEvent
 } from './update-state'
 
-const GITHUB_OWNER = 'Aeternoxx'
-const GITHUB_REPO = 'Multiview'
+import {
+  acceptsUpdateVersion,
+  GITHUB_OWNER,
+  GITHUB_REPO,
+  RELEASES_API_URL,
+  selectUpdateRelease,
+  type UpdateRelease
+} from './update-releases'
+
+export { acceptsUpdateVersion }
 /** GitHub allows 60 anonymous requests per hour: a slow poll is plenty. */
 const RECHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 
@@ -30,6 +38,7 @@ let stopped = true
 
 type UpdateOperation = {
   cancelled: boolean
+  releaseCheck: AbortController
   token?: CancellationToken
   promise: Promise<void>
 }
@@ -46,15 +55,11 @@ function publish(event: UpdaterEvent): void {
   setState(nextUpdateState(state, event))
 }
 
-/** GitHub's release flag and the manifest version must both respect the channel. */
-export function acceptsUpdateVersion(channel: UpdateChannel, version: string): boolean {
-  const stable = /^v?\d+\.\d+\.\d+$/.test(version)
-  const beta = /^v?\d+\.\d+\.\d+-beta\.\d+$/.test(version)
-  return stable || (channel === 'beta' && beta)
-}
-
-function configureChannel(channel: UpdateChannel): void {
-  autoUpdater.channel = channel === 'beta' ? 'beta' : 'latest'
+function configureChannel(
+  channel: UpdateChannel,
+  manifestChannel = channel === 'beta' ? 'beta' : 'latest'
+): void {
+  autoUpdater.channel = manifestChannel
   autoUpdater.allowPrerelease = channel === 'beta'
   // Setting channel enables downgrades in electron-updater. Only allow one
   // when deliberately returning from an installed prerelease to stable.
@@ -69,6 +74,7 @@ export function getUpdateState(): UpdateState | null {
 function cancelOperation(): void {
   if (!operation) return
   operation.cancelled = true
+  operation.releaseCheck.abort()
   operation.token?.cancel()
 }
 
@@ -115,6 +121,39 @@ async function runCheck(current: UpdateOperation): Promise<void> {
   setState({ ...state, checking: true, error: null })
   try {
     configureChannel(channel)
+    let release: UpdateRelease | null | undefined
+    try {
+      const response = await net.fetch(RELEASES_API_URL, {
+        headers: { Accept: 'application/vnd.github+json' },
+        cache: 'no-store',
+        signal: AbortSignal.any([current.releaseCheck.signal, AbortSignal.timeout(10_000)])
+      })
+      if (!response.ok) throw new Error(`GitHub releases request failed (${response.status})`)
+      release = selectUpdateRelease(await response.json(), channel, process.platform)
+    } catch (error) {
+      if (current.cancelled) return
+      // The Atom-based GitHub provider remains usable if the REST API is unavailable.
+      console.warn(
+        '[MultiView] Update release lookup:',
+        error instanceof Error ? error.message : String(error)
+      )
+    }
+    if (current.cancelled) return
+    if (release === null) {
+      setState(state.phase === 'ready' ? { ...state, checking: false } : idleUpdateState(channel))
+      return
+    }
+    if (release) {
+      // A beta-channel user may receive a stable release, whose manifest is latest.yml.
+      autoUpdater.setFeedURL({
+        provider: 'generic',
+        url: release.downloadUrl,
+        useMultipleRangeRequest: false
+      })
+      configureChannel(channel, release.manifestChannel)
+    } else {
+      autoUpdater.setFeedURL({ provider: 'github', owner: GITHUB_OWNER, repo: GITHUB_REPO })
+    }
     const result = await autoUpdater.checkForUpdates()
     if (current.cancelled) return
 
@@ -122,6 +161,9 @@ async function runCheck(current: UpdateOperation): Promise<void> {
       setState(state.phase === 'ready' ? { ...state, checking: false } : idleUpdateState(channel))
       return
     }
+
+    if (release && result.updateInfo.version.replace(/^v/, '') !== release.version)
+      throw new Error('Update manifest version does not match the selected release')
 
     if (state.phase === 'ready' && state.version === result.updateInfo.version) {
       setState({ ...state, checking: false })
@@ -133,6 +175,7 @@ async function runCheck(current: UpdateOperation): Promise<void> {
 
     setState({
       ...nextUpdateState(state, { type: 'available', version: result.updateInfo.version }),
+      releaseUrl: release?.releaseUrl ?? state.releaseUrl,
       checking: false
     })
     await autoUpdater.downloadUpdate(current.token)
@@ -163,7 +206,11 @@ export async function checkForUpdate(): Promise<UpdateState | null> {
     return { ...state }
   }
 
-  const current: UpdateOperation = { cancelled: false, promise: Promise.resolve() }
+  const current: UpdateOperation = {
+    cancelled: false,
+    releaseCheck: new AbortController(),
+    promise: Promise.resolve()
+  }
   operation = current
   current.promise = runCheck(current).finally(() => {
     if (operation === current) operation = null

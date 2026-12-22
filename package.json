@@ -1,7 +1,7 @@
 {
   "name": "multiview",
   "desktopName": "MultiView",
-  "version": "1.6.1-beta.3",
+  "version": "1.6.2",
   "description": "MultiView — floating multi-stream WHEP/WebRTC viewer",
   "main": "./out/main/index.js",
   "author": "Aeternoxx",
