@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   prepare:
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -83,13 +83,12 @@ jobs:
 
   linux:
     needs: prepare
-    runs-on: ubuntu-26.04
-    env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/multiview-target
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - name: Install native build dependencies
         run: |
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/multiview-target" >> "$GITHUB_ENV"
           rustup toolchain install stable --profile minimal
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -138,7 +137,7 @@ jobs:
   publish:
     needs: [prepare, windows, linux]
     if: github.ref_type == 'tag' && github.event_name == 'push'
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
