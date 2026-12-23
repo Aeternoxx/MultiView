@@ -3,7 +3,7 @@ name: Release builds
 on:
   push:
     branches: [integrate-linux]
-    tags: ['v*']
+    tags: ['v*', '!v2.*']
   workflow_dispatch:
 
 permissions:

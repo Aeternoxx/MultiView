@@ -330,3 +330,109 @@ fn restores_game_capture_defaults_when_switching_from_application_capture() {
         assert!(capture.get("method").is_none());
     }
 }
+
+#[test]
+fn live_scene_preserves_session_and_uses_labels() {
+    let fixture = Fixture::new();
+    let mut current = import_obs::import(
+        &fixture.0,
+        json!({"obs_path":"C:/Custom/OBS","video":{"framing":"fill"}}),
+    )
+    .unwrap()
+    .config;
+    current["_import"] = json!({"profile":"Test","collection":"Game.json","scene":"Game"});
+    current["capture_override"] = json!(true);
+    let mut other = read_json(&fixture.0.join("basic/scenes/Game.json")).unwrap();
+    other["sources"][0]["uuid"] = json!("uuid-3");
+    other["sources"][0]["name"] = json!("Scène 3");
+    other["sources"][1]["settings"]["window"] = json!("Other:Class:other.exe");
+    other["sources"][1]["muted"] = json!(true);
+    other["AuxAudioDevice1"] = json!({"settings":{"device_id":"other-mic"}});
+    fs::write(
+        fixture.0.join("basic/scenes/Other.json"),
+        serde_json::to_vec(&other).unwrap(),
+    )
+    .unwrap();
+    // A changed WHIP profile on disk must not affect the current output.
+    fs::write(fixture.0.join("basic/profiles/Test/service.json"), "{}").unwrap();
+    let switch =
+        |profile, id| import_obs::live_scene(&fixture.0, &current, profile, "Other.json", id);
+    assert!(switch("Other", "uuid-3").is_err());
+    assert!(switch("Test", "missing").is_err());
+    let next = switch("Test", "uuid-3").unwrap();
+    assert_eq!(next["stream"], current["stream"]);
+    assert_eq!(next["audio"]["microphone"], current["audio"]["microphone"]);
+    assert_eq!(next["audio"]["source_mix"]["capture"]["muted"], true);
+    assert_eq!(next["capture"]["window"], "Other:Class:other.exe");
+    assert_eq!(next["capture_override"], false);
+    assert_eq!(next["_import"]["sceneName"], "Scène 3");
+    assert_eq!(next["_import"]["scene"], "uuid-3");
+    assert_eq!(next["_import"]["collection"], "Other.json");
+}
+
+#[test]
+fn imports_composed_game_and_display_capture_with_original_transforms() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("basic/scenes/Game.json");
+    let mut scene = read_json(&path).unwrap();
+    scene["sources"][0]["settings"]["items"] = json!([
+        {"name":"Capture","visible":true,"pos":{"x":-536,"y":-228},"scale":{"x":1,"y":1}},
+        {"name":"Display","visible":true,"pos":{"x":0,"y":0},"scale":{"x":0.435,"y":0.435},"crop_left":8}
+    ]);
+    scene["sources"].as_array_mut().unwrap().push(json!({
+        "id":"monitor_capture","name":"Display","settings":{"monitor_id":"fixture-monitor"},
+        "muted":true,
+        "filters":[{"id":"color_filter","versioned_id":"color_filter_v2","enabled":true,
+        "name":"Correction des couleurs","settings":{"opacity":0.8315}},
+        {"id":"crop_filter","enabled":false,"name":"Crop","settings":{"left":42}}]
+    }));
+    scene["DesktopAudioDevice1"] = json!({
+        "id":"wasapi_output_capture","settings":{"device_id":"default"},
+        "filters":[{"id":"gain_filter","enabled":true,"name":"Gain","settings":{"db":-6.0}}]
+    });
+    fs::write(&path, serde_json::to_vec(&scene).unwrap()).unwrap();
+
+    let imported = import_obs::import(
+        &fixture.0,
+        json!({"obs_path":"C:/Custom/OBS","video":{"framing":"fill"}}),
+    )
+    .unwrap();
+    let config: Config = serde_json::from_value(imported.config.clone()).unwrap();
+    config.validate().unwrap();
+    assert_eq!(config.capture_mode(), "composition");
+    let items = config.composition_items().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].capture["capture_mode"], "window");
+    assert_eq!(items[0].transform["pos"]["x"], -536);
+    assert_eq!(items[1].capture["capture_mode"], "display");
+    assert_eq!(items[1].capture["monitor_id"], "fixture-monitor");
+    assert_eq!(items[1].transform["scale"]["x"], 0.435);
+    assert_eq!(items[1].transform["crop_left"], 8);
+    assert!(items[1].mix.muted);
+    assert_eq!(
+        items[1].capture["_miniobs_filters"][0]["id"],
+        "color_filter_v2"
+    );
+    assert_eq!(
+        items[1].capture["_miniobs_filters"][0]["settings"]["opacity"],
+        0.8315
+    );
+    assert_eq!(items[1].capture["_miniobs_filters"][1]["id"], "crop_filter");
+    assert_eq!(items[1].capture["_miniobs_filters"][1]["enabled"], false);
+    assert_eq!(
+        items[1].capture["_miniobs_filters"][1]["settings"]["left"],
+        42
+    );
+    assert_eq!(
+        config.audio.source_mix["desktop"].filters[0]["id"],
+        "gain_filter"
+    );
+    assert_eq!(
+        config.audio.source_mix["desktop"].filters[0]["settings"]["db"],
+        -6.0
+    );
+    assert_eq!(
+        import_obs::capture_from_scene(&fixture.0, "Game.json", Some("Game")).unwrap(),
+        imported.config["capture"]
+    );
+}

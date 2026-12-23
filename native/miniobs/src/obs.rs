@@ -1,8 +1,9 @@
 use anyhow::{bail, Context, Result};
 use libloading::Library;
-use miniobs::config::Config;
+use miniobs::config::{selection_key, source_id, Config, SourceMix};
 use serde_json::{json, Value};
 use std::{
+    collections::HashSet,
     ffi::{c_char, c_void, CStr, CString},
     path::{Path, PathBuf},
     ptr::null_mut,
@@ -62,6 +63,26 @@ struct AudioInfo {
 struct Vec2 {
     x: f32,
     y: f32,
+}
+
+#[repr(C)]
+struct SceneTransform {
+    pos: Vec2,
+    rotation: f32,
+    scale: Vec2,
+    alignment: u32,
+    bounds_type: i32,
+    bounds_alignment: u32,
+    bounds: Vec2,
+    crop_to_bounds: bool,
+}
+
+#[repr(C)]
+struct SceneCrop {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
 }
 
 #[repr(C)]
@@ -162,10 +183,15 @@ obs_api! {
     obs_source_release(Handle);
     obs_source_update(Handle, Handle);
     obs_source_get_width(Handle) -> u32;
+    obs_source_get_base_width(Handle) -> u32;
     obs_source_set_audio_mixers(Handle, u32);
     obs_source_set_volume(Handle, f32);
     obs_source_set_muted(Handle, bool);
     obs_source_set_sync_offset(Handle, i64);
+    obs_source_filter_add(Handle, Handle);
+    obs_source_set_enabled(Handle, bool);
+    obs_source_get_type(Handle) -> i32;
+    obs_filter_get_parent(Handle) -> Handle;
     obs_set_output_source(u32, Handle);
     obs_scene_create_private(*const c_char) -> Handle;
     obs_scene_add(Handle, Handle) -> Handle;
@@ -176,6 +202,11 @@ obs_api! {
     obs_sceneitem_set_bounds(Handle, *const Vec2);
     obs_sceneitem_set_bounds_type(Handle, i32);
     obs_sceneitem_set_bounds_alignment(Handle, u32);
+    obs_sceneitem_set_info2(Handle, *const SceneTransform);
+    obs_sceneitem_set_crop(Handle, *const SceneCrop);
+    obs_sceneitem_set_scale_filter(Handle, i32);
+    obs_sceneitem_set_blending_method(Handle, i32);
+    obs_sceneitem_set_blending_mode(Handle, i32);
     obs_service_create(*const c_char, *const c_char, Handle, Handle) -> Handle;
     obs_service_release(Handle);
     obs_service_apply_encoder_settings(Handle, Handle, Handle);
@@ -366,6 +397,14 @@ struct FullscreenCapture {
     next_check: Instant,
 }
 
+struct DisplayFallback {
+    source: Handle,
+    name: String,
+    monitor: String,
+    missing_since: Option<Instant>,
+    switched: bool,
+}
+
 pub struct Engine {
     api: Api,
     initialized: bool,
@@ -378,6 +417,10 @@ pub struct Engine {
     stopped: Box<AtomicBool>,
     preview: Option<Box<Preview>>,
     fullscreen: Option<FullscreenCapture>,
+    // Borrowed from scene items. Their owning scene keeps the sources alive.
+    composition_sources: Vec<(String, Handle)>,
+    display_fallbacks: Vec<DisplayFallback>,
+    wgc_monitors: HashSet<String>,
 }
 
 unsafe extern "C" fn output_stopped(data: Handle, _: Handle) {
@@ -438,6 +481,9 @@ impl Engine {
                 stopped: Box::new(AtomicBool::new(true)),
                 preview: None,
                 fullscreen: None,
+                composition_sources: Vec::new(),
+                display_fallbacks: Vec::new(),
+                wgc_monitors: HashSet::new(),
             };
             if !(engine.api.obs_startup)(c("fr-FR").as_ptr(), obs_path(state).as_ptr(), null_mut())
             {
@@ -449,6 +495,7 @@ impl Engine {
             for name in [
                 "win-wasapi",
                 "win-capture",
+                "obs-filters",
                 "obs-ffmpeg",
                 "obs-nvenc",
                 "obs-webrtc",
@@ -458,6 +505,14 @@ impl Engine {
             if config.stream.video_encoder == "obs_x264" {
                 engine.load_module(&root, "obs-x264")?;
             }
+            // These optional OBS modules provide additional audio filters.
+            for name in ["nv-filters", "obs-vst"] {
+                if let Err(error) = engine.load_module(&root, name) {
+                    println!("Module de filtres facultatif {name} : {error}");
+                }
+            }
+            #[cfg(test)]
+            engine.load_module(&root, "image-source")?;
             (engine.api.obs_post_load_modules)();
             Ok(engine)
         }
@@ -580,6 +635,77 @@ impl Engine {
         )
     }
 
+    unsafe fn create_capture_source(
+        &mut self,
+        id: &str,
+        name: &str,
+        mut settings: Value,
+    ) -> Result<Handle> {
+        let filters = settings.as_object_mut().unwrap().remove("_miniobs_filters");
+        let monitor = settings["monitor_id"].as_str().unwrap_or("").to_owned();
+        if id == "monitor_capture" && self.wgc_monitors.contains(&monitor) {
+            settings["method"] = json!(2);
+            println!("Capture écran '{name}': réutilisation de WGC après échec DXGI précédent");
+        }
+        #[cfg(test)]
+        let id = if settings["test_color"].is_u64() {
+            settings = json!({"color":settings["test_color"],"width":640,"height":360});
+            "color_source_v3"
+        } else {
+            id
+        };
+        let source = self.create_source(id, name, &settings)?;
+        if let Some(filters) = filters.as_ref().and_then(Value::as_array) {
+            if let Err(error) = self.attach_filters(source, filters) {
+                (self.api.obs_source_release)(source);
+                return Err(error);
+            }
+        }
+        if id == "monitor_capture" && settings["method"].as_i64() != Some(2) {
+            self.display_fallbacks.push(DisplayFallback {
+                source,
+                name: name.to_owned(),
+                monitor,
+                missing_since: None,
+                switched: false,
+            });
+        }
+        Ok(source)
+    }
+
+    unsafe fn attach_filters(&self, source: Handle, filters: &[Value]) -> Result<()> {
+        // OBS saves filters in the order expected by obs_source_filter_add.
+        for filter in filters {
+            let id = filter["id"].as_str().unwrap_or("");
+            let name = filter["name"].as_str().unwrap_or("Filtre OBS");
+            let enabled = filter["enabled"] != false;
+            let handle = match self.create_source(id, name, &filter["settings"]) {
+                Ok(handle) => handle,
+                Err(error) if !enabled => {
+                    println!("Filtre OBS désactivé indisponible : {name} ({id}) · {error}");
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            // OBS can create a placeholder when the registered type is absent.
+            // Do not attach a non-filter or silently drop a required filter.
+            let is_filter = (self.api.obs_source_get_type)(handle) == 1;
+            if is_filter {
+                (self.api.obs_source_set_enabled)(handle, enabled);
+                (self.api.obs_source_filter_add)(source, handle);
+            }
+            let attached = is_filter && (self.api.obs_filter_get_parent)(handle) == source;
+            (self.api.obs_source_release)(handle);
+            if !attached {
+                if enabled {
+                    bail!("Filtre OBS indisponible ou incompatible : {name} ({id})");
+                }
+                println!("Filtre OBS désactivé indisponible : {name} ({id})");
+            }
+        }
+        Ok(())
+    }
+
     pub fn prepare(&mut self, config: &Config, window: &str, activate_capture: bool) -> Result<()> {
         self.clear();
         let result = unsafe { self.prepare_inner(config, window, activate_capture) };
@@ -589,6 +715,53 @@ impl Engine {
         result
     }
 
+    /// Stage a new private scene while channel 0 still owns the old one.
+    /// No output, encoder, audio channel or preview callback is restarted.
+    pub fn switch_scene(
+        &mut self,
+        config: &Config,
+        window: &str,
+        persist: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        if self.output.is_null() || self.stopped() {
+            bail!("Aucune diffusion en cours.");
+        }
+        let mut scene = std::mem::replace(&mut self.scene, null_mut());
+        let mut source = std::mem::replace(&mut self.source, null_mut());
+        let fullscreen = self.fullscreen.take();
+        let composition_sources = std::mem::take(&mut self.composition_sources);
+        let display_fallbacks = std::mem::take(&mut self.display_fallbacks);
+        unsafe {
+            let result = self
+                .prepare_scene(config, window, false, false)
+                .and_then(|_| {
+                    required(
+                        (self.api.obs_scene_get_source)(self.scene),
+                        "la nouvelle scène",
+                    )
+                })
+                .and_then(|next| {
+                    persist()?;
+                    (self.api.obs_set_output_source)(0, next);
+                    Ok(())
+                });
+            if result.is_err() {
+                std::mem::swap(&mut self.scene, &mut scene);
+                std::mem::swap(&mut self.source, &mut source);
+                self.fullscreen = fullscreen;
+                self.composition_sources = composition_sources;
+                self.display_fallbacks = display_fallbacks;
+            }
+            if !scene.is_null() {
+                (self.api.obs_scene_release)(scene);
+            }
+            if !source.is_null() {
+                (self.api.obs_source_release)(source);
+            }
+            result
+        }
+    }
+
     unsafe fn prepare_scene(
         &mut self,
         config: &Config,
@@ -596,6 +769,9 @@ impl Engine {
         activate_capture: bool,
         preview_only: bool,
     ) -> Result<()> {
+        if config.capture_mode() == "composition" {
+            return self.prepare_composition(config, activate_capture, preview_only);
+        }
         let mut settings = config.capture.clone();
         let automatic = config.capture_mode() == "application_fullscreen";
         let key = config.selection_key().unwrap_or("window");
@@ -611,7 +787,7 @@ impl Engine {
         if preview_only {
             settings["capture_audio"] = json!(false);
         }
-        self.source = self.create_source(config.source_id(), "Capture", &settings)?;
+        self.source = self.create_capture_source(config.source_id(), "Capture", settings)?;
         self.apply_audio_mix(self.source, config, "capture");
         self.scene = required(
             (self.api.obs_scene_create_private)(c("MiniOBS").as_ptr()),
@@ -646,6 +822,126 @@ impl Engine {
             (self.api.obs_set_output_source)(0, (self.api.obs_scene_get_source)(self.scene));
         }
         Ok(())
+    }
+
+    unsafe fn prepare_composition(
+        &mut self,
+        config: &Config,
+        activate_capture: bool,
+        preview_only: bool,
+    ) -> Result<()> {
+        let items = config.composition_items()?;
+        self.scene = required(
+            (self.api.obs_scene_create_private)(c("MiniOBS composition").as_ptr()),
+            "la composition",
+        )?;
+        for item in items {
+            let existing = self
+                .composition_sources
+                .iter()
+                .find(|(name, _)| name == &item.name)
+                .map(|(_, source)| *source);
+            let scene_item = if let Some(source) = existing {
+                required((self.api.obs_scene_add)(self.scene, source), &item.name)?
+            } else {
+                let mut settings = item.capture;
+                let mode = settings["capture_mode"]
+                    .as_str()
+                    .unwrap_or("window")
+                    .to_owned();
+                let id = source_id(&mode);
+                if let Some(key) = selection_key(&mode) {
+                    let saved = settings[key].as_str().unwrap_or("");
+                    if let Ok(targets) = self.targets(id, key) {
+                        let target = if mode == "display" {
+                            targets
+                                .iter()
+                                .find(|target| target.value.eq_ignore_ascii_case(saved))
+                        } else {
+                            find_window(
+                                &targets,
+                                saved,
+                                settings["priority"]
+                                    .as_i64()
+                                    .unwrap_or(if id == "game_capture" { 2 } else { 0 }),
+                            )
+                        };
+                        if let Some(target) = target {
+                            settings[key] = json!(target.value);
+                        }
+                    }
+                }
+                if id != "game_capture" {
+                    settings.as_object_mut().unwrap().remove("capture_mode");
+                }
+                if preview_only {
+                    settings["capture_audio"] = json!(false);
+                }
+                let source = self.create_capture_source(id, &item.name, settings)?;
+                self.apply_mix(source, &item.mix);
+                let added = (self.api.obs_scene_add)(self.scene, source);
+                // obs_scene_add retains the source when it succeeds.
+                (self.api.obs_source_release)(source);
+                let added = required(added, &item.name)?;
+                self.composition_sources.push((item.name, source));
+                added
+            };
+            self.apply_transform(scene_item, &item.transform);
+        }
+        if activate_capture {
+            (self.api.obs_set_output_source)(0, (self.api.obs_scene_get_source)(self.scene));
+        }
+        Ok(())
+    }
+
+    unsafe fn apply_transform(&self, item: Handle, value: &Value) {
+        let vec = |key: &str, fallback: f32| Vec2 {
+            x: value[key]["x"].as_f64().map_or(fallback, |v| v as f32),
+            y: value[key]["y"].as_f64().map_or(fallback, |v| v as f32),
+        };
+        let transform = SceneTransform {
+            pos: vec("pos", 0.),
+            rotation: value["rot"].as_f64().unwrap_or(0.) as f32,
+            scale: vec("scale", 1.),
+            alignment: value["align"].as_u64().unwrap_or(5) as u32,
+            bounds_type: value["bounds_type"].as_i64().unwrap_or(0).clamp(0, 6) as i32,
+            bounds_alignment: value["bounds_align"].as_u64().unwrap_or(0) as u32,
+            bounds: vec("bounds", 0.),
+            crop_to_bounds: value["bounds_crop"].as_bool().unwrap_or(false),
+        };
+        let crop_value =
+            |key: &str| value[key].as_i64().unwrap_or(0).clamp(0, i32::MAX as i64) as i32;
+        let crop = SceneCrop {
+            left: crop_value("crop_left"),
+            top: crop_value("crop_top"),
+            right: crop_value("crop_right"),
+            bottom: crop_value("crop_bottom"),
+        };
+        (self.api.obs_sceneitem_set_crop)(item, &crop);
+        (self.api.obs_sceneitem_set_info2)(item, &transform);
+        let filter = match value["scale_filter"].as_str() {
+            Some("point") => 1,
+            Some("bicubic") => 2,
+            Some("bilinear") => 3,
+            Some("lanczos") => 4,
+            Some("area") => 5,
+            _ => 0,
+        };
+        (self.api.obs_sceneitem_set_scale_filter)(item, filter);
+        (self.api.obs_sceneitem_set_blending_method)(
+            item,
+            i32::from(value["blend_method"] == "srgb_off"),
+        );
+        let blend = match value["blend_type"].as_str() {
+            Some("additive") => 1,
+            Some("subtract") => 2,
+            Some("screen") => 3,
+            Some("multiply") => 4,
+            Some("lighten") => 5,
+            Some("darken") => 6,
+            _ => 0,
+        };
+        (self.api.obs_sceneitem_set_blending_mode)(item, blend);
     }
 
     unsafe fn prepare_inner(
@@ -699,6 +995,12 @@ impl Engine {
             if device != "disabled" && activate_capture {
                 let source = self.create_source(id, name, &json!({"device_id": device}))?;
                 self.apply_audio_mix(source, config, key);
+                if let Some(mix) = config.audio.source_mix.get(key) {
+                    if let Err(error) = self.attach_filters(source, &mix.filters) {
+                        (self.api.obs_source_release)(source);
+                        return Err(error);
+                    }
+                }
                 (self.api.obs_set_output_source)((index + 1) as u32, source);
                 (self.api.obs_source_release)(source);
             }
@@ -780,13 +1082,17 @@ impl Engine {
 
     unsafe fn apply_audio_mix(&self, source: Handle, config: &Config, key: &str) {
         if let Some(mix) = config.audio.source_mix.get(key) {
-            (self.api.obs_source_set_volume)(source, mix.volume);
-            (self.api.obs_source_set_muted)(source, mix.muted);
-            (self.api.obs_source_set_sync_offset)(source, mix.sync_offset);
-            (self.api.obs_source_set_audio_mixers)(source, mix.mixers);
+            self.apply_mix(source, mix);
         } else {
             (self.api.obs_source_set_audio_mixers)(source, 1 << (config.stream.audio_track - 1));
         }
+    }
+
+    unsafe fn apply_mix(&self, source: Handle, mix: &SourceMix) {
+        (self.api.obs_source_set_volume)(source, mix.volume);
+        (self.api.obs_source_set_muted)(source, mix.muted);
+        (self.api.obs_source_set_sync_offset)(source, mix.sync_offset);
+        (self.api.obs_source_set_audio_mixers)(source, mix.mixers);
     }
 
     pub fn start(&self) -> Result<()> {
@@ -824,6 +1130,7 @@ impl Engine {
     }
 
     pub fn sync_fullscreen(&mut self) {
+        self.sync_display_fallbacks();
         let Some(state) = self.fullscreen.as_ref() else {
             return;
         };
@@ -866,7 +1173,47 @@ impl Engine {
         state.window = window;
     }
 
+    fn sync_display_fallbacks(&mut self) {
+        let api = &self.api;
+        let wgc_monitors = &mut self.wgc_monitors;
+        // DXGI can report unsupported output duplication while the rest of
+        // the scene keeps streaming. Switch each failing monitor separately.
+        self.display_fallbacks.retain_mut(|display| unsafe {
+            if (api.obs_source_get_base_width)(display.source) > 0 {
+                if display.switched {
+                    if !display.monitor.is_empty() {
+                        wgc_monitors.insert(display.monitor.clone());
+                    }
+                    return false;
+                }
+                display.missing_since = None;
+                return true;
+            }
+            if display.switched {
+                return true;
+            }
+            let since = display.missing_since.get_or_insert_with(Instant::now);
+            if since.elapsed() < Duration::from_secs(3) {
+                return true;
+            }
+            if let Ok(data) = api.data(&json!({"method":2})) {
+                println!("Capture écran '{}': DXGI sans image, basculement Windows Graphics Capture (WGC)", display.name);
+                (api.obs_source_update)(display.source, data.handle);
+                display.switched = true;
+                true
+            } else {
+                true
+            }
+        });
+    }
+
     pub fn captured(&self) -> bool {
+        if !self.composition_sources.is_empty() {
+            return self
+                .composition_sources
+                .iter()
+                .any(|(_, source)| unsafe { (self.api.obs_source_get_width)(*source) > 0 });
+        }
         self.fullscreen
             .as_ref()
             .is_none_or(|capture| !capture.target.is_empty())
@@ -964,6 +1311,8 @@ impl Engine {
         }
         self.stop_preview();
         self.fullscreen = None;
+        self.composition_sources.clear();
+        self.display_fallbacks.clear();
         unsafe {
             if !self.output.is_null() {
                 if !self.stopped() {

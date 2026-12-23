@@ -261,7 +261,10 @@ pub fn choices(root: &Path) -> Result<Choices> {
     })
 }
 
-fn capture_in_scene<'a>(collection: &'a Value, scene: &'a Value) -> Result<(&'a Value, &'a Value)> {
+fn captures_in_scene<'a>(
+    collection: &'a Value,
+    scene: &'a Value,
+) -> Result<Vec<(&'a Value, &'a Value)>> {
     let sources: Vec<&Value> = ["sources", "groups"]
         .into_iter()
         .filter_map(|key| collection[key].as_array())
@@ -269,13 +272,12 @@ fn capture_in_scene<'a>(collection: &'a Value, scene: &'a Value) -> Result<(&'a 
         .collect();
     let mut captures = Vec::new();
     walk_scene(scene, &sources, &mut Vec::new(), &mut captures);
-    if captures.len() != 1 {
+    if captures.is_empty() {
         bail!(
-            "La scène sélectionnée doit contenir exactement une capture de jeu, de fenêtre ou d’écran visible ({} trouvée(s)).",
-            captures.len()
+            "La scène sélectionnée doit contenir au moins une capture de jeu, de fenêtre ou d’écran visible."
         );
     }
-    Ok(captures[0])
+    Ok(captures)
 }
 
 fn walk_scene<'a>(
@@ -328,6 +330,28 @@ fn source_mix(source: &Value) -> Value {
     })
 }
 
+fn imported_filters(source: &Value) -> Vec<Value> {
+    source["filters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|filter| json!({
+            "id": filter["versioned_id"].as_str().filter(|id| !id.is_empty())
+                .or_else(|| filter["id"].as_str()).unwrap_or(""),
+            "name": filter["name"].as_str().unwrap_or("Filtre OBS"),
+            "settings": if filter["settings"].is_object() { filter["settings"].clone() } else { json!({}) },
+            "enabled": filter["enabled"] != false
+        }))
+        .collect()
+}
+
+fn import_capture_filters(source: &Value, capture: &mut Value) {
+    let filters = imported_filters(source);
+    if !filters.is_empty() {
+        capture["_miniobs_filters"] = json!(filters);
+    }
+}
+
 fn capture_settings(source: &Value) -> Result<Value> {
     if source["id"] != "game_capture" {
         let mut capture = source["settings"].clone();
@@ -343,6 +367,7 @@ fn capture_settings(source: &Value) -> Result<Value> {
         if capture[key].is_null() {
             capture[key] = json!("");
         }
+        import_capture_filters(source, &mut capture);
         return Ok(capture);
     }
     // OBS stores only settings differing from the game-capture module defaults.
@@ -370,11 +395,50 @@ fn capture_settings(source: &Value) -> Result<Value> {
     ) {
         bail!("La capture de jeu active doit utiliser le mode plein écran ou fenêtre spécifique.");
     }
+    import_capture_filters(source, &mut capture);
     Ok(capture)
 }
 
+fn composition_settings(scene: &Value, captures: &[(&Value, &Value)]) -> Result<Value> {
+    // A group or nested scene has its own coordinate system. Its items
+    // cannot be flattened without applying the parent transform.
+    let direct = scene["settings"]["items"]
+        .as_array()
+        .context("Scène OBS invalide")?;
+    if captures.iter().any(|(_, item)| {
+        !direct
+            .iter()
+            .any(|root_item| std::ptr::eq(root_item, *item))
+    }) {
+        bail!("Les compositions avec captures dans des groupes ou des scènes imbriquées ne sont pas encore prises en charge.");
+    }
+    let mut items = Vec::with_capacity(captures.len());
+    for (source, item) in captures {
+        items.push(json!({
+            "name": source["name"].as_str().unwrap_or("Capture"),
+            "capture": capture_settings(source)?,
+            "mix": source_mix(source),
+            "transform": {
+                "pos": item["pos"], "scale": item["scale"], "rot": item["rot"],
+                "align": item["align"], "bounds": item["bounds"],
+                "bounds_type": item["bounds_type"], "bounds_align": item["bounds_align"],
+                "bounds_crop": item["bounds_crop"], "crop_left": item["crop_left"],
+                "crop_top": item["crop_top"], "crop_right": item["crop_right"],
+                "crop_bottom": item["crop_bottom"], "scale_filter": item["scale_filter"],
+                "blend_method": item["blend_method"], "blend_type": item["blend_type"]
+            }
+        }));
+    }
+    Ok(json!({"capture_mode":"composition","items":items}))
+}
+
 fn import_capture(config: &mut Value, collection: &Value, scene: &Value) -> Result<()> {
-    let (source, item) = capture_in_scene(collection, scene)?;
+    let captures = captures_in_scene(collection, scene)?;
+    if captures.len() > 1 {
+        config["capture"] = composition_settings(scene, &captures)?;
+        return Ok(());
+    }
+    let (source, item) = captures[0];
     config["capture"] = capture_settings(source)?;
     config["audio"]["source_mix"]["capture"] = source_mix(source);
     let framing = match item["bounds_type"].as_i64() {
@@ -494,6 +558,7 @@ fn import_audio(config: &mut Value, ini: &Ini, global: &Ini, collection: &Value)
         audio[key] = json!(device);
         if !source.is_null() {
             audio["source_mix"][key] = source_mix(source);
+            audio["source_mix"][key]["filters"] = json!(imported_filters(source));
             push_to_mute |= source["push-to-mute"] == true;
             push_to_talk |= source["push-to-talk"] == true;
         }
@@ -707,7 +772,7 @@ fn selected_scene_source<'a>(
     Ok((source, selected))
 }
 
-pub fn capture_from_scene(root: &Path, collection: &str, scene: Option<&str>) -> Result<Value> {
+fn collection_data(root: &Path, collection: &str) -> Result<Value> {
     let global = Ini::read(&root.join("global.ini"))?;
     let filename = if collection.ends_with(".json") {
         collection.to_owned()
@@ -727,9 +792,18 @@ pub fn capture_from_scene(root: &Path, collection: &str, scene: Option<&str>) ->
         "SceneCollections",
         Path::new(&filename),
     )?)?;
+    Ok(data)
+}
+
+pub fn capture_from_scene(root: &Path, collection: &str, scene: Option<&str>) -> Result<Value> {
+    let data = collection_data(root, collection)?;
     let (scene, _) = selected_scene_source(&data, scene)?;
-    let (capture, _) = capture_in_scene(&data, scene)?;
-    capture_settings(capture)
+    let captures = captures_in_scene(&data, scene)?;
+    if captures.len() > 1 {
+        composition_settings(scene, &captures)
+    } else {
+        capture_settings(captures[0].0)
+    }
 }
 
 pub fn import(root: &Path, config: Value) -> Result<Import> {
@@ -806,4 +880,28 @@ pub fn import_selected(
         scene_name: selected.label.clone(),
         warnings,
     })
+}
+
+/// Change only the scene-dependent fields. Never re-read encoder, WHIP or
+/// global audio settings from a profile that may have changed on disk.
+pub fn live_scene(
+    root: &Path,
+    current: &Value,
+    profile: &str,
+    collection: &str,
+    scene: &str,
+) -> Result<Value> {
+    if profile.is_empty() || current["_import"]["profile"].as_str() != Some(profile) {
+        bail!("Impossible de changer de profil pendant la diffusion.");
+    }
+    let data = collection_data(root, collection)?;
+    let (source, selected) = selected_scene_source(&data, Some(scene))?;
+    let mut next = current.clone();
+    import_capture(&mut next, &data, source)?;
+    next["_import"]["capture"] = next["capture"].clone();
+    next["_import"]["collection"] = json!(collection);
+    next["_import"]["scene"] = json!(selected.id);
+    next["_import"]["sceneName"] = json!(selected.label);
+    next["capture_override"] = json!(false);
+    Ok(next)
 }

@@ -1,5 +1,7 @@
 # MultiView
 
+> **MultiView 2.0 Rust beta** is available as a separate native build. See the [native guide](native/multiview/README.md) for installation, development, and known beta limitations. The guide below describes the 1.x Electron version.
+
 **MultiView shows your friends' OBS streams in floating windows over your game.** Connect to the streams they share through a WHEP-compatible server such as MediaMTX, detach each into its own window, and watch everyone's point of view while you play. A Windows and Linux app built with Electron, React and TypeScript.
 
 > **Note:** Some games running in exclusive fullscreen appear above floating windows — a Windows limitation no application can work around. Borderless fullscreen is recommended; some anti-cheat protected games (Valorant/Vanguard for instance) block third-party overlays by design.

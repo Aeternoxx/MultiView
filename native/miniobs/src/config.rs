@@ -59,6 +59,16 @@ pub struct SourceMix {
     pub muted: bool,
     pub sync_offset: i64,
     pub mixers: u32,
+    #[serde(default)]
+    pub filters: Vec<Value>,
+}
+
+#[derive(Deserialize)]
+pub struct CompositionItem {
+    pub name: String,
+    pub capture: Value,
+    pub transform: Value,
+    pub mix: SourceMix,
 }
 
 #[derive(Deserialize)]
@@ -115,11 +125,9 @@ impl Config {
         {
             bail!("Configuration vidéo non prise en charge.");
         }
-        if !valid_capture_mode(self.capture["capture_mode"].as_str().unwrap_or(""))
-            || self
-                .selection_key()
-                .is_some_and(|key| self.capture[key].as_str().is_none())
-        {
+        if self.capture_mode() == "composition" {
+            self.composition_items()?;
+        } else if !valid_capture(&self.capture) {
             bail!("Mode ou cible de capture non pris en charge.");
         }
         let a = &self.audio;
@@ -150,6 +158,7 @@ impl Config {
             Some("application_fullscreen") => "application_fullscreen",
             Some("application_window") => "application_window",
             Some("display") => "display",
+            Some("composition") => "composition",
             _ => "window",
         }
     }
@@ -159,11 +168,7 @@ impl Config {
     }
 
     pub fn selection_key(&self) -> Option<&'static str> {
-        match self.capture_mode() {
-            "window" | "application_window" => Some("window"),
-            "display" => Some("monitor_id"),
-            _ => None,
-        }
+        selection_key(self.capture_mode())
     }
 
     pub fn target(&self) -> &str {
@@ -171,8 +176,33 @@ impl Config {
             .and_then(|key| self.capture[key].as_str())
             .unwrap_or("")
     }
+
+    pub fn composition_items(&self) -> Result<Vec<CompositionItem>> {
+        let items: Vec<CompositionItem> = serde_json::from_value(self.capture["items"].clone())
+            .context("Composition OBS invalide")?;
+        if items.len() < 2
+            || items
+                .iter()
+                .any(|item| !valid_capture(&item.capture) || !item.transform.is_object())
+        {
+            bail!("Composition OBS invalide.");
+        }
+        Ok(items)
+    }
 }
 
+fn valid_capture(capture: &Value) -> bool {
+    let mode = capture["capture_mode"].as_str().unwrap_or("");
+    valid_capture_mode(mode) && selection_key(mode).is_none_or(|key| capture[key].is_string())
+}
+
+pub fn selection_key(mode: &str) -> Option<&'static str> {
+    match mode {
+        "window" | "application_window" => Some("window"),
+        "display" => Some("monitor_id"),
+        _ => None,
+    }
+}
 pub fn valid_capture_mode(mode: &str) -> bool {
     matches!(
         mode,
@@ -180,7 +210,7 @@ pub fn valid_capture_mode(mode: &str) -> bool {
     )
 }
 
-fn source_id(mode: &str) -> &'static str {
+pub fn source_id(mode: &str) -> &'static str {
     match mode {
         "application_window" | "application_fullscreen" => "window_capture",
         "display" => "monitor_capture",
@@ -189,6 +219,9 @@ fn source_id(mode: &str) -> &'static str {
 }
 
 pub fn change_capture_mode(capture: &mut Value, mode: &str) {
+    if capture["capture_mode"] == "composition" {
+        *capture = capture["items"][0]["capture"].clone();
+    }
     let previous = capture["capture_mode"].as_str().unwrap_or("window");
     if source_id(previous) != source_id(mode) {
         let settings = capture.as_object_mut().unwrap();

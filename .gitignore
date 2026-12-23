@@ -11,3 +11,4 @@ release/
 !.env.example
 .tmp/
 native/miniobs/target/
+native/multiview/target/

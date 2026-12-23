@@ -210,6 +210,10 @@ impl Session {
                 };
                 raw["capture"] = original.clone();
                 raw["_import"]["capture"] = original;
+            } else if raw["capture"]["capture_mode"] == "composition" {
+                let first = raw["capture"]["items"][0].clone();
+                raw["audio"]["source_mix"]["capture"] = first["mix"].clone();
+                raw["capture"] = first["capture"].clone();
             }
             raw["capture_override"] = json!(enabled);
             let config: Config = serde_json::from_value(raw.clone())?;
@@ -271,30 +275,23 @@ impl Session {
         Ok(())
     }
 
-    fn refresh(&mut self) -> Result<()> {
-        let choices = self.refresh_choices();
-        if self.config.is_none() {
-            return choices;
-        }
-        if let Err(error) = choices {
-            self.state.warning = Some(format!("{error:#}"));
-        }
-        if self.active() {
-            return Ok(());
-        }
-        self.ensure_engine()?;
-        let config = self.config.as_ref().unwrap();
+    fn resolve_target(
+        &self,
+        config: &Config,
+        saved: Option<&str>,
+        allow_default: bool,
+    ) -> Result<(Vec<CaptureWindow>, Option<String>)> {
         let windows = if let Some(key) = config.selection_key() {
             self.engine
                 .as_ref()
-                .unwrap()
+                .context("Moteur OBS indisponible.")?
                 .targets(config.source_id(), key)?
         } else {
             Vec::new()
         };
-        let saved = self.state.selected.as_deref().unwrap_or(config.target());
+        let saved = saved.unwrap_or(config.target());
         let selected = if config.capture_mode() == "display" {
-            if saved.is_empty() && self.state.capture_override && windows.len() == 1 {
+            if saved.is_empty() && allow_default && windows.len() == 1 {
                 windows.first()
             } else {
                 windows
@@ -312,6 +309,28 @@ impl Session {
             find_window(&windows, saved, priority)
         }
         .map(|target| target.value.clone());
+
+        Ok((windows, selected))
+    }
+
+    fn refresh(&mut self) -> Result<()> {
+        let choices = self.refresh_choices();
+        if self.config.is_none() {
+            return choices;
+        }
+        if let Err(error) = choices {
+            self.state.warning = Some(format!("{error:#}"));
+        }
+        if self.active() {
+            return Ok(());
+        }
+        self.ensure_engine()?;
+        let config = self.config.as_ref().unwrap();
+        let (windows, selected) = self.resolve_target(
+            config,
+            self.state.selected.as_deref(),
+            self.state.capture_override,
+        )?;
         if selected != self.state.selected && self.preview_requested {
             self.engine.as_mut().unwrap().clear();
         }
@@ -389,7 +408,7 @@ impl Session {
 
     fn capture_window(&self) -> Option<&str> {
         match self.state.capture_mode {
-            Some("any_fullscreen" | "application_fullscreen") => Some(""),
+            Some("any_fullscreen" | "application_fullscreen" | "composition") => Some(""),
             Some("window" | "application_window" | "display") => self.state.selected.as_deref(),
             _ => None,
         }
@@ -538,8 +557,47 @@ impl Session {
         }
     }
 
-    /// Validate and write before replacing the running worker. The existing
-    /// engine is deliberately left alive so a failed import cannot stop it.
+    fn switch_scene(&mut self, request: &Request) -> Result<()> {
+        if !self.active() || self.state.phase == "stopping" {
+            bail!("Aucune diffusion disponible pour le changement de scène.");
+        }
+        let profile = request.profile.as_deref().context("Profil manquant.")?;
+        let collection = request
+            .collection
+            .as_deref()
+            .context("Collection manquante.")?;
+        let scene = request.scene.as_deref().context("Scène manquante.")?;
+        let value =
+            import_obs::live_scene(&self.obs_config, &self.raw, profile, collection, scene)?;
+        let config: Config = serde_json::from_value(value.clone())?;
+        config.validate()?;
+        let (windows, selected) = self.resolve_target(&config, None, false)?;
+        let target = if config.selection_key().is_some() {
+            selected
+                .as_deref()
+                .context("Cible de la nouvelle scène indisponible. Scène précédente conservée.")?
+        } else {
+            ""
+        };
+        let _lock = lock_config(&self.path)?;
+        let path = &self.path;
+        self.engine
+            .as_mut()
+            .context("Moteur OBS indisponible.")?
+            .switch_scene(&config, target, || write_json(path, &value))?;
+        self.state.collection = Some(collection.to_owned());
+        self.state.scene = Some(scene.to_owned());
+        self.state.scene_name = value["_import"]["sceneName"].as_str().map(str::to_owned);
+        self.state.windows = windows;
+        self.state.selected = selected;
+        self.state.capture_mode = Some(config.capture_mode());
+        self.state.capture_override = false;
+        self.state.error = None;
+        self.raw = value;
+        self.config = Some(config);
+        Ok(())
+    }
+
     fn import(
         &mut self,
         profile: Option<&str>,
@@ -547,6 +605,9 @@ impl Session {
         scene: Option<&str>,
     ) -> Result<()> {
         let _lock = lock_config(&self.path)?;
+        if self.active() {
+            bail!("Import complet interdit pendant la diffusion.");
+        }
         let old = if self.path.is_file() {
             Some(fs::read(&self.path)?)
         } else {
@@ -588,7 +649,19 @@ impl Session {
             "warnings": imported.warnings
         });
         serde_json::from_value::<Config>(value.clone())?.validate()?;
-        replace_config(&self.path, old.as_deref(), &value)
+        replace_config(&self.path, old.as_deref(), &value)?;
+        drop(_lock);
+        // Apply the saved configuration to this worker as well as future sessions.
+        self.engine.take();
+        self.state.selected = None;
+        self.state.windows.clear();
+        self.state.error = None;
+        self.load()?;
+        self.refresh_choices()?;
+        if self.preview_requested {
+            self.refresh()?;
+        }
+        Ok(())
     }
 }
 
@@ -686,6 +759,7 @@ fn run() -> Result<()> {
                         session.stop();
                         Ok(())
                     }
+                    "switchScene" => session.switch_scene(&request),
                     "import" => session.import(
                         request.profile.as_deref(),
                         request.collection.as_deref(),
@@ -734,5 +808,205 @@ fn main() {
     if let Err(error) = run() {
         let _ = emit(json!({"type": "fatal", "error": format!("{error:#}")}));
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "requires an explicitly selected local monitor and a synthetic config"]
+    fn display_capture_fallback() -> Result<()> {
+        let config_path = PathBuf::from(std::env::var("MV_TEST_CONFIG")?);
+        let monitor = std::env::var("MV_TEST_MONITOR")?;
+        let mut raw = read_json(&config_path)?;
+        raw["stream"]["server"] = json!("http://127.0.0.1:18889/unused/whip");
+        raw["stream"]["bearer_token"] = json!("");
+        for key in [
+            "desktop",
+            "desktop_2",
+            "microphone",
+            "microphone_2",
+            "microphone_3",
+            "microphone_4",
+        ] {
+            raw["audio"][key] = json!("disabled");
+        }
+        raw["capture"] = json!({"capture_mode":"display","monitor_id":monitor,"capture_cursor":false,"method":1});
+        let mut config: Config = serde_json::from_value(raw)?;
+        config.validate()?;
+        let mut engine = Engine::new(&config, &config_path.with_file_name("display-test-state"))?;
+        for method in [1, 1, 2] {
+            config.capture["method"] = json!(method);
+            engine.prepare(&config, &monitor, true)?;
+            // No call to Engine::start and no preview callback.
+            let start = std::time::Instant::now();
+            while !engine.captured() && start.elapsed() < Duration::from_secs(12) {
+                pump_messages();
+                engine.sync_fullscreen();
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            assert!(
+                engine.captured(),
+                "Aucune image de l’écran pour la méthode {method}"
+            );
+            engine.sync_fullscreen();
+            println!(
+                "Capture écran opérationnelle · méthode initiale {method} · {:?}",
+                start.elapsed()
+            );
+            engine.clear();
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires local MediaMTX on port 18889 and OBS 33"]
+    fn live_switch() -> Result<()> {
+        let root = std::env::temp_dir().join(format!(
+            "mv-scene-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        let profile = root.join("basic/profiles/Test");
+        let scenes = root.join("basic/scenes");
+        fs::create_dir_all(&profile)?;
+        fs::create_dir_all(&scenes)?;
+        fs::write(root.join("global.ini"),"[Basic]\nProfileDir=Test\nSceneCollectionFile=A\n[Video]\nRenderer=Direct3D 11\n[Audio]\nDisableAudioDucking=false\n")?;
+        fs::write(profile.join("basic.ini"),"[Video]\nBaseCX=640\nBaseCY=360\nOutputCX=640\nOutputCY=360\n[Output]\nMode=Simple\n[SimpleOutput]\nStreamEncoder=x264\n")?;
+        write_json(
+            &profile.join("service.json"),
+            &json!({"type":"whip_custom","settings":{"server":"http://127.0.0.1:18889/scene-test/whip","bearer_token":""}}),
+        )?;
+        for file in ["A.json", "B.json"] {
+            let mut sources = vec![];
+            for (name, color) in [("Red", 0xff0000ffu32), ("Green", 0xff00ff00u32)] {
+                let target = format!("source-{name}");
+                sources.push(json!({"id":"scene","name":name,"uuid":format!("uuid-{name}"),"settings":{"items":[{"name":target,"visible":true}]}}));
+                sources.push(
+                    json!({"id":"game_capture","name":target,"settings":{"test_color":color}}),
+                );
+            }
+            sources.push(json!({"id":"game_capture","name":"source-Blend","settings":{"test_color":0xff00ff00u32},"filters":[
+                {"id":"color_filter","versioned_id":"color_filter_v2","enabled":true,"name":"Opacity","settings":{"opacity":0.5}}
+            ]}));
+            sources.push(json!({"id":"scene","name":"Mixed","uuid":"uuid-Mixed","settings":{"items":[
+                {"name":"source-Red","visible":true,"pos":{"x":0,"y":0},"scale":{"x":1,"y":1}},
+                {"name":"source-Blend","visible":true,"pos":{"x":320,"y":0},"scale":{"x":0.5,"y":1}}
+            ]}}));
+            write_json(
+                &scenes.join(file),
+                &json!({"current_program_scene":"Red","sources":sources}),
+            )?;
+        }
+        let mut session = Session::new(
+            root.join("local.json"),
+            root.clone(),
+            PathBuf::from(r"C:\Program Files\obs-studio"),
+        );
+        session.import(Some("Test"), Some("A.json"), Some("uuid-Red"))?;
+        assert_eq!(session.state.scene_name.as_deref(), Some("Red"));
+        let cfg = session.config.as_ref().unwrap();
+        assert_eq!(cfg.stream.server, "http://127.0.0.1:18889/scene-test/whip");
+        assert!(!cfg.audio.disable_windows_ducking);
+        assert!(session.raw["capture"]["test_color"].is_u64());
+        session.start()?;
+        session.preview(true)?;
+        let wait = |s: &mut Session, channel: usize, previous: u64| -> Result<u64> {
+            for _ in 0..150 {
+                pump_messages();
+                s.tick();
+                let engine = s.engine.as_ref().unwrap();
+                if engine.stopped() {
+                    bail!("Stopped: {:?}", s.state.error);
+                }
+                if let Some(frame) = engine.preview_frame() {
+                    let center = 54 + (frame.len() - 54) / 2 + 4 * 120;
+                    if engine.bytes() > previous
+                        && frame[center + channel] > 190
+                        && frame[center + 3 - channel] < 70
+                    {
+                        println!(
+                            "{} {:?} {} bytes {:?}",
+                            s.state.phase,
+                            s.state.scene_name,
+                            engine.bytes(),
+                            &frame[center..center + 3]
+                        );
+                        return Ok(engine.bytes());
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(80));
+            }
+            bail!(
+                "No matching frame: {:?} bytes {}",
+                s.state,
+                s.engine.as_ref().unwrap().bytes()
+            )
+        };
+        let request = |profile: &str, file: &str, name: &str| {
+            serde_json::from_value::<Request>(json!({"id":1,"command":"switchScene","profile":profile,"collection":file,"scene":format!("uuid-{name}")})).unwrap()
+        };
+        let bytes = wait(&mut session, 2, 0)?;
+        let config = session.config.as_ref().unwrap();
+        assert!(session
+            .engine
+            .as_mut()
+            .unwrap()
+            .switch_scene(config, "", || bail!("Simulated save failure"))
+            .is_err());
+        let bytes = wait(&mut session, 2, bytes)?;
+        assert!(session
+            .switch_scene(&request("Other", "A.json", "Green"))
+            .is_err());
+        assert!(session
+            .switch_scene(&request("Test", "A.json", "Missing"))
+            .is_err());
+        assert_eq!(session.state.scene_name.as_deref(), Some("Red"));
+        session.switch_scene(&request("Test", "A.json", "Green"))?;
+        let bytes = wait(&mut session, 1, bytes)?;
+        session.switch_scene(&request("Test", "A.json", "Mixed"))?;
+        assert_eq!(session.state.capture_mode, Some("composition"));
+        let mut mixed_bytes = None;
+        for _ in 0..150 {
+            pump_messages();
+            session.tick();
+            let engine = session.engine.as_ref().unwrap();
+            assert!(!engine.stopped());
+            if let Some(frame) = engine.preview_frame() {
+                let width = u32::from_le_bytes(frame[18..22].try_into().unwrap()) as usize;
+                let height =
+                    i32::from_le_bytes(frame[22..26].try_into().unwrap()).unsigned_abs() as usize;
+                let pixel = |x: usize| &frame[54 + (width * (height / 2) + x) * 4..][..3];
+                let left = pixel(width / 4);
+                let right = pixel(width * 3 / 4);
+                if left[2] > 190
+                    && left[1] < 70
+                    && right[1] > 70
+                    && right[2] > 70
+                    && right[0] < 70
+                    && engine.bytes() > bytes
+                {
+                    println!(
+                        "Composition validée · gauche {left:?} droite {right:?} · {} octets",
+                        engine.bytes()
+                    );
+                    mixed_bytes = Some(engine.bytes());
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(80));
+        }
+        let bytes =
+            mixed_bytes.context("Les deux sources de la composition ne sont pas visibles")?;
+        session.switch_scene(&request("Test", "B.json", "Red"))?;
+        wait(&mut session, 2, bytes)?;
+        assert_eq!(read_json(&session.path)?["_import"]["collection"], "B.json");
+        session.stop();
+        drop(session);
+        fs::remove_dir_all(&root)?;
+        Ok(())
     }
 }
