@@ -1,5 +1,7 @@
 # MultiView
 
+> **Linux users:** this README covers the shared features; the Linux-specific parts (KDE Plasma pinning, GSR streaming, packages) are documented in [README-LINUX.md](README-LINUX.md).
+
 **MultiView shows your friends' OBS streams in floating windows over your game.** Connect to the streams they share through a WHEP-compatible server such as MediaMTX, detach each into its own window, and watch everyone's point of view while you play. A Windows and Linux app built with Electron, React and TypeScript.
 
 > **Note:** Some games running in exclusive fullscreen appear above floating windows — a Windows limitation no application can work around. Borderless fullscreen is recommended; some anti-cheat protected games (Valorant/Vanguard for instance) block third-party overlays by design.
