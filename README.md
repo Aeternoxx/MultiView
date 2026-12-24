@@ -15,7 +15,7 @@
 - **Library** — add, rename, remove and drag-reorder streams; select all, refresh availability, import and export.
 - **Broadcast your game** — publish via WHIP from any main tab, using your OBS Studio profile, collection and scene on Windows, or GPU Screen Recorder on Linux.
 - **Built-in updates** — new releases download in the background and install only when you say so.
-- **Linux support** — AppImage and `.deb` packages, GSR-based streaming, HEVC decoding over VA-API and a KWin-aware click-through overlay.
+- **Linux support** — AppImage and `.deb` packages, GSR-based streaming, HEVC decoding over VA-API, and KDE Plasma (KWin) integration: pinned floating windows kept above others and minimization-aware click-through.
 
 ![MultiView — the Live grid: several friends' streams playing side by side](screenshots/multiview-live.png)
 

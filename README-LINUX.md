@@ -48,6 +48,24 @@ portal. The **Broadcast** tab uses GSR to publish over **WHIP**.
   that endpoint is unavailable or already had a stream, the status remains
   connecting with an explanatory message. The remote preview uses WHEP.
 
+## Pinned windows on KDE Plasma (KWin)
+
+On KDE Plasma, Electron's always-on-top is ignored by KWin under Wayland, so
+MultiView ships a small **KWin script** that keeps pinned floating stream
+windows above the others — the same state as the window menu's "Keep above"
+(Alt+F3). It works in both directions: the app's pin button drives KWin, and
+ticking "Keep above" in the KDE menu updates the app's pin.
+
+- The script is installed and enabled at every launch, copied to
+  `~/.local/share/kwin/scripts/multiview-pin/` and activated in `kwinrc`; a
+  live copy is loaded over DBus from `~/.local/share/multiview/kwin-pin.js`.
+- Options → **Pinned windows (KDE)** offers a "Re-register KWin plugin" button
+  if anything ever goes missing.
+- **Requires KDE Plasma with KWin** (the script uses the KWin scripting API).
+  Minimum: **Plasma 5.27 / KWin 5.27**; tested on Plasma 6. On other desktops
+  (GNOME, X11 window managers) the section is inert and pinning falls back to
+  Electron's always-on-top.
+
 ## Other Linux adaptations
 
 - **HEVC** — Chromium disables VA-API on NVIDIA GPUs by default; the app
@@ -57,7 +75,8 @@ portal. The **Broadcast** tab uses GSR to publish over **WHIP**.
   active video line, then closes the resource. This allows HEVC-only streams
   to be detected even when local decoding is unavailable.
 - **Click-through** — Electron focus tracking is shared by all desktops. KDE
-  Wayland additionally uses one event-driven KWin script to track minimization.
+  Plasma (Wayland) additionally uses one event-driven KWin script to track
+  minimization and to keep pinned windows above others.
 - **Updater** — AppImage and Debian packages support the Linux update manifest.
 - **Launch flag** — `--view=broadcast|live` opens the app straight on a tab
   (used for the screenshots above).
