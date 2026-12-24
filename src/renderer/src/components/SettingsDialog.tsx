@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import type { UpdateChannel, UpdateState } from '@shared/types'
 import { useI18n } from '../i18n'
 import type { IceConfig } from '../lib/ice'
@@ -32,6 +32,7 @@ export function SettingsDialog({
   onCheckUpdate
 }: SettingsDialogProps): React.JSX.Element | null {
   const { t } = useI18n()
+  const [kwinNotice, setKwinNotice] = useState('')
 
   useEffect(() => {
     if (!open) return
@@ -171,6 +172,25 @@ export function SettingsDialog({
             </button>
           </div>
           {notice && <p className="modal-notice">{notice}</p>}
+        </section>
+
+        <section className="modal-section">
+          <h3>{t('settings.kwin.title')}</h3>
+          <p className="modal-hint">{t('settings.kwin.hint')}</p>
+          <div className="modal-actions">
+            <button
+              className="secondary-button"
+              type="button"
+              onClick={() => {
+                void window.api.kwinPinRegister().then((ok) => {
+                  setKwinNotice(ok ? t('settings.kwin.registered') : t('settings.kwin.unavailable'))
+                })
+              }}
+            >
+              {t('settings.kwin.register')}
+            </button>
+          </div>
+          {kwinNotice && <p className="modal-notice" role="status">{kwinNotice}</p>}
         </section>
       </div>
     </div>

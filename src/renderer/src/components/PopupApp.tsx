@@ -31,6 +31,7 @@ export function PopupApp({ params }: PopupAppProps): React.JSX.Element {
         if (update.id !== streamId) return
         if (typeof update.name === 'string' && update.name) setStreamName(update.name)
         if (typeof update.url === 'string' && update.url) setStreamUrl(update.url)
+        if (typeof update.pinned === 'boolean') setPinned(update.pinned)
       }),
     [streamId]
   )

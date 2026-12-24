@@ -15,6 +15,7 @@ import type {
   StreamWindowUpdate
 } from '../shared/types'
 import { BroadcastController } from './broadcast'
+import { initKwinPin, registerKwinPin, startKwinPinProbe, startKwinPinWatcher } from './kwin-pin'
 import { relaxFetchMetadata } from './network'
 import { flushSettings, resetLayout } from './settings'
 import {
@@ -37,6 +38,7 @@ import {
   isKnownSender,
   isGridWindowSender,
   openGridWindow,
+  onKwinKeepChanged,
   openStreamWindow,
   returnStreamToApp,
   sendToMain,
@@ -493,6 +495,8 @@ function registerIpcHandlers(): void {
   })
 
   handle('open-release-page', () => openReleasePage())
+  handle('kwin-pin-register', () => registerKwinPin())
+
 }
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock()
@@ -517,6 +521,10 @@ if (!hasSingleInstanceLock) {
     // Must run before any window opens so the very first WHEP request is
     // already free of the Fetch Metadata headers.
     relaxFetchMetadata()
+
+    void initKwinPin()
+    startKwinPinWatcher(onKwinKeepChanged)
+    startKwinPinProbe()
 
     app.on('browser-window-created', (_event, window) => {
       optimizer.watchWindowShortcuts(window)

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { BroadcastCommand, BroadcastState, GsrProfile } from '../shared/types'
-import { normalizeGsrOptions } from '../shared/gsrOptions'
+import { DEFAULT_GSR_OPTIONS, normalizeGsrOptions } from '../shared/gsrOptions'
 import { probeWhepSignaling } from '../shared/whepProbe'
 import { BroadcastEngine, EMPTY_STATE, whepFromWhip } from './broadcast-engine'
 import { GsrController, gsrAvailable, listAudioDevices, listCaptureOptions } from './gsr'
@@ -62,8 +62,10 @@ function readProfiles(value: unknown): GsrProfile[] {
 function readConfiguration(directory: string): GsrConfiguration {
   const current = readConfig(join(directory, 'gsr', 'config.json'))
   // The Linux branch originally stored GSR settings in a MiniOBS-named directory.
+  // The legacy file is only a migration source: once a gsr config exists (even
+  // with an empty URL, e.g. after choosing "no profile"), it wins.
   const legacy = readConfig(join(directory, 'miniobs', 'config.json'))
-  const config = validWhipUrl(current.stream?.server) ? current : legacy
+  const config = Object.hasOwn(current, 'stream') ? current : legacy
   const profileConfig = Object.hasOwn(current, 'profiles') ? current : legacy
   const gsrProfiles = readProfiles(profileConfig.profiles)
   const activeGsrProfile =
@@ -112,7 +114,8 @@ export class GsrEngine extends BroadcastEngine {
       ...patch
     }
     const whipUrl = validWhipUrl(configuration.whipUrl)
-    if (patch.whipUrl !== undefined && !whipUrl) throw new Error('Invalid WHIP URL')
+    if (patch.whipUrl !== undefined && patch.whipUrl !== '' && !whipUrl)
+      throw new Error('Invalid WHIP URL')
     const source = configuration.selected || defaultSource()
     const config = join(this.directory, 'config.json')
     await mkdir(this.directory, { recursive: true, mode: 0o700 })
@@ -275,7 +278,14 @@ export class GsrEngine extends BroadcastEngine {
       case 'gsrProfileLoad': {
         if (this.isActive()) throw new Error('Stop broadcasting before changing profiles')
         if (command.name === null) {
-          await this.save({ activeGsrProfile: null })
+          // Choosing "no profile" drops the selection and restores the default
+          // parameters, so the fields never keep a profile's values hidden
+          // behind an empty dropdown.
+          await this.save({
+            activeGsrProfile: null,
+            whipUrl: '',
+            gsrOptions: { ...DEFAULT_GSR_OPTIONS }
+          })
           break
         }
         const profile = this.state.gsrProfiles.find((entry) => entry.name === command.name)

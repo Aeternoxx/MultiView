@@ -46,6 +46,8 @@ export type MultiviewApi = {
   setUpdateChannel: (channel: UpdateChannel) => Promise<UpdateState | null>
   installUpdate: () => Promise<void>
   openReleasePage: () => Promise<void>
+  kwinPinRegister: () => Promise<boolean>
+
   onUpdateState: (callback: (state: UpdateState) => void) => () => void
   getBroadcastState: () => Promise<BroadcastState>
   broadcastCommand: (command: BroadcastCommand) => Promise<BroadcastState>

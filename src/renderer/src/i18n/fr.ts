@@ -232,6 +232,13 @@ export const fr = {
   'settings.data.title': 'Données',
   'settings.data.export': 'Exporter les flux',
   'settings.data.import': 'Importer des flux',
+  'settings.kwin.title': 'Fenêtres épinglées (KDE)',
+  'settings.kwin.hint':
+    'Le plugin KWin garde les fenêtres flottantes au-dessus des autres (l\'état que bascule Alt+F3). Il est copié dans ~/.local/share/kwin/scripts/multiview-pin/ et activé à chaque lancement ; ce bouton le réenregistre si besoin.',
+  'settings.kwin.register': 'Ré-enregistrer le plugin KWin',
+  'settings.kwin.registered': 'Plugin KWin réenregistré et chargé.',
+  'settings.kwin.unavailable': 'KWin absent : rien à enregistrer sur ce bureau.',
+
   'settings.notice.exported': 'Flux exportés.',
   'settings.notice.exportFailed': 'Export impossible.',
   'settings.notice.imported': '{count} flux importé(s).',

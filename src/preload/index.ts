@@ -38,6 +38,8 @@ const api: MultiviewApi = {
   setUpdateChannel: (channel) => ipcRenderer.invoke('set-update-channel', channel),
   installUpdate: () => ipcRenderer.invoke('install-update'),
   openReleasePage: () => ipcRenderer.invoke('open-release-page'),
+  kwinPinRegister: () => ipcRenderer.invoke('kwin-pin-register'),
+
   onUpdateState: (callback) => subscribe('update-state', callback),
   getBroadcastState: () => ipcRenderer.invoke('get-broadcast-state'),
   broadcastCommand: (command) => ipcRenderer.invoke('broadcast-command', command),

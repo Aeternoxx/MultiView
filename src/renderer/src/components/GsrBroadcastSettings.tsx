@@ -73,6 +73,24 @@ export function GsrBroadcastSettings({
       <p className="modal-hint">{t('broadcast.gsrHint')}</p>
       <div className="modal-actions">
         <BroadcastControls broadcast={broadcast} />
+      </div>
+      <div className="broadcast-profile-row">
+        <select
+          className="broadcast-profile-select"
+          value={state.activeGsrProfile ?? ''}
+          disabled={active || busy}
+          aria-label={t('broadcast.profilesPick')}
+          onChange={(event) =>
+            void run({ type: 'gsrProfileLoad', name: event.target.value || null })
+          }
+        >
+          <option value="">{t('broadcast.profileNone')}</option>
+          {state.gsrProfiles.map((entry) => (
+            <option key={entry.name} value={entry.name}>
+              {entry.name}
+            </option>
+          ))}
+        </select>
         <button
           type="button"
           className={
@@ -94,24 +112,6 @@ export function GsrBroadcastSettings({
         >
           {t('broadcast.saveWhip')}
         </button>
-      </div>
-      <div className="broadcast-profile-row">
-        <select
-          className="broadcast-profile-select"
-          value={state.activeGsrProfile ?? ''}
-          disabled={active || busy}
-          aria-label={t('broadcast.profilesPick')}
-          onChange={(event) =>
-            void run({ type: 'gsrProfileLoad', name: event.target.value || null })
-          }
-        >
-          <option value="">{t('broadcast.profileNone')}</option>
-          {state.gsrProfiles.map((entry) => (
-            <option key={entry.name} value={entry.name}>
-              {entry.name}
-            </option>
-          ))}
-        </select>
         <button
           type="button"
           className="secondary-button"

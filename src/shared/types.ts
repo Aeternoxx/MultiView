@@ -42,6 +42,7 @@ export type StreamWindowUpdate = {
   id: StreamId
   name?: string
   url?: string
+  pinned?: boolean
 }
 
 export type ImportedStreams = {

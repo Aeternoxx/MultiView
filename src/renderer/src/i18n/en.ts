@@ -234,6 +234,13 @@ export const en: Record<keyof typeof fr, string> = {
   'settings.data.title': 'Data',
   'settings.data.export': 'Export streams',
   'settings.data.import': 'Import streams',
+  'settings.kwin.title': 'Pinned windows (KDE)',
+  'settings.kwin.hint':
+    'The KWin plugin keeps floating windows above others (the state Alt+F3 toggles). It is copied to ~/.local/share/kwin/scripts/multiview-pin/ and enabled at every start; this button re-registers it if needed.',
+  'settings.kwin.register': 'Re-register KWin plugin',
+  'settings.kwin.registered': 'KWin plugin re-registered and loaded.',
+  'settings.kwin.unavailable': 'No KWin here: nothing to register on this desktop.',
+
   'settings.notice.exported': 'Streams exported.',
   'settings.notice.exportFailed': 'Export failed.',
   'settings.notice.imported': '{count} stream(s) imported.',

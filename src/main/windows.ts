@@ -4,7 +4,19 @@ import { watchKwinMinimized } from './linux-window-focus'
 import { is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import type { GridWindowStream, StreamWindowPayload, StreamWindowUpdate } from '../shared/types'
-import { clearStreamLayout, isPinned, readSettings, setPinned, updateSettings } from './settings'
+import { clearStreamLayout, readSettings, setPinned, updateSettings } from './settings'
+import { syncKwinPin } from './kwin-pin'
+
+/** Pushes the pinned floating windows' captions to the KWin keep-above hook. */
+function syncKwinPinned(): void {
+  const captions: string[] = []
+  for (const entry of streamWindows.values()) {
+    if (entry.pinned && !entry.window.isDestroyed()) captions.push(entry.window.getTitle())
+  }
+  const grid = liveGridWindow
+  if (grid && grid.pinned && !grid.window.isDestroyed()) captions.push(grid.window.getTitle())
+  syncKwinPin(captions)
+}
 
 type FloatingWindowEntry = {
   window: BrowserWindow
@@ -90,41 +102,21 @@ export function sendToMain(channel: string, ...args: unknown[]): void {
   if (window) window.webContents.send(channel, ...args)
 }
 
-function multiviewHasFocus(): boolean {
-  const focused = BrowserWindow.getFocusedWindow()
-  if (focused && !focused.isDestroyed() && focused !== mainWindow) return true
-
-  if (
-    mainWindow &&
-    !mainWindow.isDestroyed() &&
-    !mainMinimized &&
-    !mainWindow.isMinimized() &&
-    (focused === mainWindow || mainWindow.isFocused())
-  )
-    return true
-
-  for (const entry of floatingWindows()) {
-    if (!entry.window.isDestroyed() && entry.window.isFocused()) return true
-  }
-
-  return false
-}
-
 /**
- * Click-through is automatic and focus driven: while another application (a
- * game, typically) owns the focus, pinned floating windows let mouse and
- * keyboard through so the game keeps control. Bringing MultiView back to the
- * front restores them. Unpinned windows are normal desktop windows and are
- * never affected.
- *
- * A minimized main window owns no focus even if Electron still reports it as
- * focused: the miniatures must stay click-through while MultiView is out of
- * the front, so the KWin watcher state participates here.
+ * Click-through follows the main window's minimized state: minimized (the
+ * game owns the session) makes pinned floating windows let mouse and keyboard
+ * through; restored brings them back. Unpinned windows are normal desktop
+ * windows and are never affected. Focus no longer participates.
  *
  * Electron has no global switch, so the state is applied to every window.
  */
 function applyPointerMode(): void {
-  const interactive = multiviewHasFocus()
+  // Game control follows the main window's minimized state, not the focus:
+  // minimized = the game owns the session, pinned floaters go click-through.
+  // Electron can miss 'minimize' on Wayland and the KWin watcher can fail to
+  // load, so isMinimized() is checked too and a 1 s loop converges the state.
+  const interactive =
+    !mainMinimized && !(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMinimized())
 
   for (const entry of floatingWindows()) {
     const { window } = entry
@@ -146,6 +138,10 @@ function applyPointerMode(): void {
     }
   }
 }
+
+// Converge the pointer state even when neither Electron nor the KWin watcher
+// reports the minimize change.
+setInterval(() => applyPointerMode(), 1000)
 
 function schedulePointerMode(): void {
   if (focusTimer) clearTimeout(focusTimer)
@@ -267,7 +263,12 @@ export function createMainWindow(): BrowserWindow {
   })
   hardenWindow(window)
 
-  window.on('ready-to-show', () => window.show())
+  // Launch minimized at the remembered size; the game-control state then
+  // starts active, as if the user had minimized right away.
+  window.on('ready-to-show', () => {
+    window.show()
+    window.minimize()
+  })
 
   const persistMain = (): void => {
     if (window.isMinimized() || window.isMaximized() || window.isFullScreen()) return
@@ -457,7 +458,10 @@ export function openStreamWindow(payload: StreamWindowPayload): void {
     height: 520
   })
 
-  const pinned = typeof payload.pinned === 'boolean' ? payload.pinned : isPinned(payload.id)
+  // Floating windows start pinned (keep-above) unless the user unpinned them
+  // before; the pin toggle in the window mirrors this state.
+  const pinned =
+    typeof payload.pinned === 'boolean' ? payload.pinned : (readSettings().pinned?.[payload.id] ?? true)
   const volume = Number.isFinite(payload.volume) ? Math.min(100, Math.max(0, payload.volume)) : 70
   const muted = typeof payload.muted === 'boolean' ? payload.muted : true
 
@@ -491,6 +495,7 @@ export function openStreamWindow(payload: StreamWindowPayload): void {
 
   streamWindows.set(payload.id, entry)
   initializeFloatingWindow(entry)
+  syncKwinPinned()
 
   window.on('move', () => persistStreamBounds(entry, payload.id))
   window.on('resize', () => enforceRatio(entry, payload.id))
@@ -500,6 +505,7 @@ export function openStreamWindow(payload: StreamWindowPayload): void {
     }
 
     stopFloatingPollingIfEmpty()
+    syncKwinPinned()
 
     if (!entry.returning && getMainWindow()) {
       sendToMain('stream-window-closed', payload.id)
@@ -573,6 +579,7 @@ export function openGridWindow(streams: GridWindowStream[]): void {
   }
   liveGridWindow = entry
   initializeFloatingWindow(entry)
+  syncKwinPinned()
 
   const persistBounds = (): void => {
     if (window.isMinimized() || window.isMaximized() || window.isFullScreen()) return
@@ -623,6 +630,7 @@ export function setGridWindowPinned(pinned: boolean): void {
   entry.window.setAlwaysOnTop(pinned, 'screen-saver')
   entry.window.setSkipTaskbar(pinned)
   applyPointerMode()
+  syncKwinPinned()
 }
 
 export function toggleGridWindowFullscreen(): void {
@@ -703,6 +711,21 @@ export function setStreamPinned(id: string, pinned: boolean): void {
   entry.window.setAlwaysOnTop(pinned, 'screen-saver')
   entry.window.setSkipTaskbar(pinned)
   applyPointerMode()
+  syncKwinPinned()
+}
+
+/** Keeps the app's pin state in sync when keep-above is toggled from KDE. */
+export function onKwinKeepChanged(caption: string, keep: boolean): void {
+  for (const [id, entry] of streamWindows) {
+    if (entry.window.isDestroyed() || entry.window.getTitle() !== caption) continue
+    if (entry.pinned === keep) return
+    entry.pinned = keep
+    entry.window.setAlwaysOnTop(keep, 'screen-saver')
+    entry.window.setSkipTaskbar(keep)
+    setPinned(id, keep)
+    updateStreamWindow({ id, pinned: keep })
+    return
+  }
 }
 
 export function toggleStreamFullscreen(id: string): void {

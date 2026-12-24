@@ -540,8 +540,10 @@
   white-space: nowrap;
 }
 
+/* Single-line stream status, on the line under the configured URL. */
 .library-row .status-line {
-  margin-top: 5px;
+  margin-top: 20px;
+  white-space: nowrap;
 }
 
 .row-status {
