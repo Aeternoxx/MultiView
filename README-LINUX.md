@@ -1,20 +1,20 @@
-# MultiView — Linux version
+# MultiView : Linux version
 
 This README documents the **Linux** build of MultiView: what is
 specific to it, how streaming works through GPU Screen Recorder, and how the
 packages are produced. The shared feature list lives in the main
 [README](README.md).
 
-![MultiView on Linux — the library with configured streams](screenshots/multiview-linux-bibli.png)
+![MultiView on Linux : the library with configured streams](screenshots/multiview-linux-bibli.png)
 
-![MultiView on Linux — the Broadcast card driving GPU Screen Recorder](screenshots/multiview-linux-diffusion.png)
+![MultiView on Linux : the Broadcast card driving GPU Screen Recorder](screenshots/multiview-linux-diffusion.png)
 
 ## Packages
 
 The `linux` CI job produces two artifacts per release:
 
-- **AppImage** — `multiview-<version>.AppImage`, run it directly (no install).
-- **.deb (amd64)** — for Debian/Ubuntu and derivatives.
+- **AppImage** : `multiview-<version>.AppImage`, run it directly (no install).
+- **.deb (amd64)** : for Debian/Ubuntu and derivatives.
 
 Locally on Linux, `npm run build:linux` writes both to `dist/`. The release job
 validates the AppImage's embedded blockmap and the Linux update manifest, then
@@ -27,22 +27,22 @@ with WHIP support and make its `gpu-screen-recorder` executable available on
 `PATH`. Wayland window capture also requires PipeWire and a compatible desktop
 portal. The **Broadcast** tab uses GSR to publish over **WHIP**.
 
-- **Capture** — `-w portal` goes through xdg-desktop-portal, the only Wayland
+- **Capture** : `-w portal` goes through xdg-desktop-portal, the only Wayland
   capture path; the portal dialog is where the window or app is picked at each
   broadcast. Choosing a monitor in the Source list instead captures that
   monitor with no dialog at all.
-- **Session** — the portal session can be restored (`-restore-portal-session`,
+- **Session** : the portal session can be restored (`-restore-portal-session`,
   switch in _Advanced_) to silence the dialog. If restoring the portal fails,
   MultiView retries once with restoration disabled.
-- **Publish** — WHIP endpoint plus optional publish key (`GSR_AUTH`); a server
+- **Publish** : WHIP endpoint plus optional publish key (`GSR_AUTH`); a server
   rejection (401…) is shown in the card with sensitive details redacted.
-- **Options** — codec (H264/HEVC/AV1/VP8/VP9, HDR and 10-bit variants), fps,
+- **Options** : codec (H264/HEVC/AV1/VP8/VP9, HDR and 10-bit variants), fps,
   resolution, bitrate and rate control (CBR/VBR/QP), frame mode, keyframe
   interval, tune, encoder and CPU fallback, color range, pixel format, audio
   input/codec/bitrate, cursor, low power, metadata and FFmpeg options. All are
   persisted in the GSR configuration folder, and the card previews the GSR
   command with secrets masked. Pending edits are saved when you start streaming.
-- **Status** — the broadcast phase (stopped, connecting, live…) shows in the
+- **Status** : the broadcast phase (stopped, connecting, live…) shows in the
   top bar next to the global start/stop controls. For a live confirmation,
   MultiView checks the corresponding `/whep` endpoint after GSR starts. If
   that endpoint is unavailable or already had a stream, the status remains
@@ -52,7 +52,7 @@ portal. The **Broadcast** tab uses GSR to publish over **WHIP**.
 
 On KDE Plasma, Electron's always-on-top is ignored by KWin under Wayland, so
 MultiView ships a small **KWin script** that keeps pinned floating stream
-windows above the others — the same state as the window menu's "Keep above"
+windows above the others : the same state as the window menu's "Keep above"
 (Alt+F3). It works in both directions: the app's pin button drives KWin, and
 ticking "Keep above" in the KDE menu updates the app's pin.
 
@@ -68,15 +68,15 @@ ticking "Keep above" in the KDE menu updates the app's pin.
 
 ## Other Linux adaptations
 
-- **HEVC** — Chromium disables VA-API on NVIDIA GPUs by default; the app
+- **HEVC** : Chromium disables VA-API on NVIDIA GPUs by default; the app
   re-enables it (`VaapiOnNvidiaGPUs`) so H265-only streams decode through
   `nvidia_drv_video.so`.
-- **Availability probe** — Linux uses a WHEP video-only offer and checks the
+- **Availability probe** : Linux uses a WHEP video-only offer and checks the
   active video line, then closes the resource. This allows HEVC-only streams
   to be detected even when local decoding is unavailable.
-- **Click-through** — Electron focus tracking is shared by all desktops. KDE
+- **Click-through** : Electron focus tracking is shared by all desktops. KDE
   Plasma (Wayland) additionally uses one event-driven KWin script to track
   minimization and to keep pinned windows above others.
-- **Updater** — AppImage and Debian packages support the Linux update manifest.
-- **Launch flag** — `--view=broadcast|live` opens the app straight on a tab
+- **Updater** : AppImage and Debian packages support the Linux update manifest.
+- **Launch flag** : `--view=broadcast|live` opens the app straight on a tab
   (used for the screenshots above).

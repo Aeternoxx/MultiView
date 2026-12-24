@@ -4,28 +4,28 @@
 
 **MultiView shows your friends' OBS streams in floating windows over your game.** Connect to the streams they share through a WHEP-compatible server such as MediaMTX, detach each into its own window, and watch everyone's point of view while you play. A Windows and Linux app built with Electron, React and TypeScript.
 
-> **Note:** Some games running in exclusive fullscreen appear above floating windows — a Windows limitation no application can work around. Borderless fullscreen is recommended; some anti-cheat protected games (Valorant/Vanguard for instance) block third-party overlays by design.
+> **Note:** Some games running in exclusive fullscreen appear above floating windows : a Windows limitation no application can work around. Borderless fullscreen is recommended; some anti-cheat protected games (Valorant/Vanguard for instance) block third-party overlays by design.
 
 ## ✨ Features
 
-- **Multiple streams** — watch several friends' views at once, in the Live grid or launched directly as floating windows.
-- **Live grid** — select available streams and move the resizable grid into a single floating window.
-- **Floating windows** — detach any stream above your game, pin it on top, resize it, fullscreen it, return it to the app later.
-- **Game-safe overlay** — pinned windows turn click-through as soon as another application (a game) owns the focus, so mouse and keyboard stay with the game.
-- **Audio and statistics** — adjust, mute or solo each stream; watch bitrate, FPS, resolution, jitter and dropped frames.
-- **Automatic recovery** — dropped streams retry for up to 5 minutes (network drop, OBS restart), then go back to the stopped state.
-- **Library** — add, rename, remove and drag-reorder streams; select all, refresh availability, import and export.
-- **Broadcast your game** — publish via WHIP from any main tab, using your OBS Studio profile, collection and scene on Windows, or GPU Screen Recorder on Linux.
-- **Built-in updates** — new releases download in the background and install only when you say so.
-- **Linux support** — AppImage and `.deb` packages, GSR-based streaming, HEVC decoding over VA-API, and KDE Plasma (KWin) integration: pinned floating windows kept above others and minimization-aware click-through.
+- **Multiple streams** : watch several friends' views at once, in the Live grid or launched directly as floating windows.
+- **Live grid** : select available streams and move the resizable grid into a single floating window.
+- **Floating windows** : detach any stream above your game, pin it on top, resize it, fullscreen it, return it to the app later.
+- **Game-safe overlay** : pinned windows turn click-through as soon as another application (a game) owns the focus, so mouse and keyboard stay with the game.
+- **Audio and statistics** : adjust, mute or solo each stream; watch bitrate, FPS, resolution, jitter and dropped frames.
+- **Automatic recovery** : dropped streams retry for up to 5 minutes (network drop, OBS restart), then go back to the stopped state.
+- **Library** : add, rename, remove and drag-reorder streams; select all, refresh availability, import and export.
+- **Broadcast your game** : publish via WHIP from any main tab, using your OBS Studio profile, collection and scene on Windows, or GPU Screen Recorder on Linux.
+- **Built-in updates** : new releases download in the background and install only when you say so.
+- **Linux support** : AppImage and `.deb` packages, GSR-based streaming, HEVC decoding over VA-API, and KDE Plasma (KWin) integration: pinned floating windows kept above others and minimization-aware click-through.
 
-![MultiView — the Live grid: several friends' streams playing side by side](screenshots/multiview-live.png)
+![MultiView : the Live grid: several friends' streams playing side by side](screenshots/multiview-live.png)
 
-![MultiView — the library: saved streams, their availability and the launch controls](screenshots/multiview-bibli.png)
+![MultiView : the library: saved streams, their availability and the launch controls](screenshots/multiview-bibli.png)
 
 ## 📥 Download
 
-**[Download the latest release](https://github.com/Aeternoxx/MultiView/releases/latest)** — `MultiView-<version>-setup.exe` installs for your user only, with no administrator rights. Later versions then arrive on their own: downloaded in the background, installed on one click on the update pill. On Linux the same release carries an **AppImage** and a **`.deb`** (amd64), built by the `linux` CI job.
+**[Download the latest release](https://github.com/Aeternoxx/MultiView/releases/latest)** : `MultiView-<version>-setup.exe` installs for your user only, with no administrator rights. Later versions then arrive on their own: downloaded in the background, installed on one click on the update pill. On Linux the same release carries an **AppImage** and a **`.deb`** (amd64), built by the `linux` CI job.
 
 A [product page](https://aeternoxx.github.io/Multiview/) presents the same content in a browsable form; it reads the newest release from GitHub, so it stays current on its own.
 
@@ -36,7 +36,7 @@ MultiView supports AppImage and Debian packages on Linux x64, with GPU Screen Re
 ## 🚀 Getting started
 
 1. Your friends share their OBS streams through a WHEP-compatible server, such as MediaMTX.
-2. Add each stream by its WHEP URL — `https://example.com/stream/whep`, the exact shape depends on the server — and start playback.
+2. Add each stream by its WHEP URL : `https://example.com/stream/whep`, the exact shape depends on the server : and start playback.
 3. Detach the streams into floating windows, pin them, and play.
 
 ### Broadcast your own stream
@@ -89,7 +89,7 @@ The tag runs the Release workflow. A stable version such as `v1.4.0` is publishe
 
 Installed Windows and Linux copies check for updates at startup and every six hours. Stable is the default channel. Testers can opt into beta under Settings → Updates and switch back to stable there, including a return to an earlier stable release when needed. A ready installer always requires a click to install.
 
-The [product page](https://aeternoxx.github.io/Multiview/) needs no action here: it reads version, installer and download link from the GitHub API. Only push the `gh-pages` branch when the page itself changes — it is an orphan branch, unrelated to `main`.
+The [product page](https://aeternoxx.github.io/Multiview/) needs no action here: it reads version, installer and download link from the GitHub API. Only push the `gh-pages` branch when the page itself changes : it is an orphan branch, unrelated to `main`.
 
 ## 🔒 Privacy
 
@@ -97,7 +97,7 @@ Stream sources and the STUN/TURN settings you fill in stay in local storage on y
 
 ## 🤝 Contributing & ☕ Support
 
-Bug reports and suggestions are welcome — include your MultiView and operating system versions, reproduction steps and useful logs, with private URLs stripped. If MultiView pleases you, **[support it on Ko-fi](https://ko-fi.com/aeternoxx)**.
+Bug reports and suggestions are welcome : include your MultiView and operating system versions, reproduction steps and useful logs, with private URLs stripped. If MultiView pleases you, **[support it on Ko-fi](https://ko-fi.com/aeternoxx)**.
 
 ## 📄 License
 
@@ -111,26 +111,26 @@ Copyright © 2026 Aeternoxx.
 
 **MultiView affiche les flux OBS de tes amis dans des fenêtres flottantes par-dessus ton jeu.** Connecte-toi aux flux qu'ils diffusent via un serveur compatible WHEP, comme MediaMTX, détache chacun dans sa fenêtre et regarde tous les points de vue pendant que tu joues. Une application Windows et Linux développée avec Electron, React et TypeScript.
 
-> **À noter :** Certains jeux en plein écran exclusif passent devant les fenêtres flottantes — une limite de Windows qu'aucune application ne peut contourner. Le plein écran sans bordure est recommandé ; certains jeux protégés par un anti-cheat (Valorant/Vanguard par exemple) bloquent aussi les overlays tiers par conception.
+> **À noter :** Certains jeux en plein écran exclusif passent devant les fenêtres flottantes : une limite de Windows qu'aucune application ne peut contourner. Le plein écran sans bordure est recommandé ; certains jeux protégés par un anti-cheat (Valorant/Vanguard par exemple) bloquent aussi les overlays tiers par conception.
 
 ## ✨ Fonctionnalités
 
-- **Flux multiples** — regarde les vues de plusieurs amis à la fois, dans la grille Live ou lancées directement en fenêtres flottantes.
-- **Fenêtres flottantes** — détache n'importe quel flux par-dessus ton jeu, épingle-le au premier plan, redimensionne-le, passe en plein écran, ou le remets dans l'application.
-- **Overlay compatible jeu** — les fenêtres épinglées deviennent transparentes aux clics dès qu'une autre application (un jeu) a le focus : la souris et le clavier restent au jeu.
-- **Audio et statistiques** — règle, coupe ou mets en solo chaque flux ; débit, images/s, résolution, gigue et images perdues en direct.
-- **Reconnexion automatique** — un flux coupé se reconnecte pendant jusqu'à 5 minutes (coupure réseau, redémarrage d'OBS), puis repasse à l'état arrêté.
-- **Bibliothèque** — ajoute, renomme, supprime et réordonne tes flux par glisser-déposer ; tout cocher, actualiser la disponibilité, importer et exporter.
-- **Diffusion de ton jeu** — diffuse via WHIP depuis chaque onglet principal, avec MiniOBS sous Windows ou GPU Screen Recorder sous Linux.
-- **Mises à jour intégrées** — les nouvelles versions se téléchargent en arrière-plan et ne s'installent que sur ton feu vert.
+- **Flux multiples** : regarde les vues de plusieurs amis à la fois, dans la grille Live ou lancées directement en fenêtres flottantes.
+- **Fenêtres flottantes** : détache n'importe quel flux par-dessus ton jeu, épingle-le au premier plan, redimensionne-le, passe en plein écran, ou le remets dans l'application.
+- **Overlay compatible jeu** : les fenêtres épinglées deviennent transparentes aux clics dès qu'une autre application (un jeu) a le focus : la souris et le clavier restent au jeu.
+- **Audio et statistiques** : règle, coupe ou mets en solo chaque flux ; débit, images/s, résolution, gigue et images perdues en direct.
+- **Reconnexion automatique** : un flux coupé se reconnecte pendant jusqu'à 5 minutes (coupure réseau, redémarrage d'OBS), puis repasse à l'état arrêté.
+- **Bibliothèque** : ajoute, renomme, supprime et réordonne tes flux par glisser-déposer ; tout cocher, actualiser la disponibilité, importer et exporter.
+- **Diffusion de ton jeu** : diffuse via WHIP depuis chaque onglet principal, avec MiniOBS sous Windows ou GPU Screen Recorder sous Linux.
+- **Mises à jour intégrées** : les nouvelles versions se téléchargent en arrière-plan et ne s'installent que sur ton feu vert.
 
-![MultiView — la grille Live : plusieurs flux d'amis en lecture côte à côte](screenshots/multiview-live.png)
+![MultiView : la grille Live : plusieurs flux d'amis en lecture côte à côte](screenshots/multiview-live.png)
 
-![MultiView — la bibliothèque : flux enregistrés, disponibilité et boutons de lancement](screenshots/multiview-bibli.png)
+![MultiView : la bibliothèque : flux enregistrés, disponibilité et boutons de lancement](screenshots/multiview-bibli.png)
 
 ## 📥 Téléchargement
 
-**[Télécharger la dernière version](https://github.com/Aeternoxx/MultiView/releases/latest)** — `MultiView-<version>-setup.exe` s'installe pour ton utilisateur uniquement, sans droits administrateur. Les versions suivantes arrivent ensuite toutes seules : téléchargées en arrière-plan, installées en un clic sur la pastille de mise à jour.
+**[Télécharger la dernière version](https://github.com/Aeternoxx/MultiView/releases/latest)** : `MultiView-<version>-setup.exe` s'installe pour ton utilisateur uniquement, sans droits administrateur. Les versions suivantes arrivent ensuite toutes seules : téléchargées en arrière-plan, installées en un clic sur la pastille de mise à jour.
 
 Sous Linux, les versions sont disponibles en AppImage et en paquet Debian (amd64). Consulte le [guide Linux](README-LINUX.md) pour les prérequis et les réglages de diffusion.
 
@@ -139,7 +139,7 @@ Une [page produit](https://aeternoxx.github.io/Multiview/) reprend le même cont
 ## 🚀 Prise en main
 
 1. Tes amis diffusent leurs flux OBS via un serveur compatible WHEP, comme MediaMTX.
-2. Ajoute chaque flux avec son URL WHEP — `https://example.com/stream/whep`, la forme exacte dépend du serveur — et lance la lecture.
+2. Ajoute chaque flux avec son URL WHEP : `https://example.com/stream/whep`, la forme exacte dépend du serveur : et lance la lecture.
 3. Détache les flux en fenêtres flottantes, épingle-les, et joue.
 
 ### Diffuser ton propre flux
@@ -192,7 +192,7 @@ Le tag déclenche le workflow Release. Une version stable comme `v1.4.0` est pub
 
 Les copies Windows et Linux installées vérifient les mises à jour au démarrage puis toutes les six heures. Le canal stable est sélectionné par défaut. Les testeurs peuvent activer le canal bêta dans Paramètres → Mises à jour et revenir au stable, y compris à une version stable antérieure si nécessaire. L'installation nécessite toujours un clic.
 
-La [page produit](https://aeternoxx.github.io/Multiview/) n'a rien à faire ici : elle lit la version, l'installeur et le lien de téléchargement dans l'API GitHub. Ne pousse la branche `gh-pages` que quand la page elle-même change — c'est une branche isolée, sans lien avec `main`.
+La [page produit](https://aeternoxx.github.io/Multiview/) n'a rien à faire ici : elle lit la version, l'installeur et le lien de téléchargement dans l'API GitHub. Ne pousse la branche `gh-pages` que quand la page elle-même change : c'est une branche isolée, sans lien avec `main`.
 
 ## 🔒 Confidentialité
 
@@ -200,7 +200,7 @@ Les sources de flux et les réglages STUN/TURN restent dans le stockage local de
 
 ## 🤝 Contributions & ☕ Soutien
 
-Les signalements de bugs et suggestions sont les bienvenus — indique tes versions de MultiView et du système, les étapes de reproduction et les journaux utiles, sans URL privée. Si MultiView te plaît, **[soutiens-le sur Ko-fi](https://ko-fi.com/aeternoxx)**.
+Les signalements de bugs et suggestions sont les bienvenus : indique tes versions de MultiView et du système, les étapes de reproduction et les journaux utiles, sans URL privée. Si MultiView te plaît, **[soutiens-le sur Ko-fi](https://ko-fi.com/aeternoxx)**.
 
 ## 📄 Licence
 
