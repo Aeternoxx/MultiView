@@ -454,8 +454,9 @@ export function MainApp(): React.JSX.Element {
   }
 
   /**
-   * Launches the selected streams directly as floating miniatures (one
-   * window per stream) instead of in the Live view grid.
+   * Launches the selected streams directly as floating miniatures. With a
+   * single stream it opens one window per stream; with several it opens one
+   * floating grid window holding them all.
    */
   const startAsMiniatures = async (ids: string[]): Promise<void> => {
     const toOpen = ids.filter((id) => {
@@ -472,6 +473,33 @@ export function MainApp(): React.JSX.Element {
     for (const id of toOpen) {
       const stream = streams.find((item) => item.id === id)
       if (stream) await detachStream(stream)
+    }
+  }
+
+  /** Launches the selected streams together in one floating grid window. */
+  const startAsGrid = async (ids: string[]): Promise<void> => {
+    const toOpen = ids.filter((id) => {
+      if (detachedIds.includes(id) || runningIds.includes(id)) return false
+      const stream = streams.find((item) => item.id === id)
+      return stream !== undefined && getAvailability(stream.url) === 'online'
+    })
+    if (toOpen.length === 0) return
+
+    setSelectedIds((current) => current.filter((item) => !toOpen.includes(item)))
+    const gridStreams = toOpen
+      .map((id) => streams.find((item) => item.id === id))
+      .filter((stream): stream is Stream => stream !== undefined)
+      .map((stream) => ({
+        ...stream,
+        audio: getAudio(stream.id),
+        aspectRatio: aspectRatios[stream.id] ?? DEFAULT_ASPECT_RATIO,
+        detached: false
+      }))
+    try {
+      await window.api.gridWindowLaunch(gridStreams)
+    } catch (error) {
+      console.error('[MultiView] Unable to open the floating grid:', error)
+      setNotice(t('stream.detachFailed'))
     }
   }
 
@@ -718,6 +746,16 @@ export function MainApp(): React.JSX.Element {
                 >
                   <Icon name="detach" size={14} />
                   <span>{t('library.launchMini')}</span>
+                </button>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  disabled={selectedAvailableCount === 0}
+                  onClick={() => void startAsGrid(selectedIds)}
+                  title={t('library.launchMiniGridHint')}
+                >
+                  <Icon name="grid" size={14} />
+                  <span>{t('library.launchMiniGrid')}</span>
                 </button>
               </div>
             )}

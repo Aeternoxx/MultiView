@@ -14,6 +14,7 @@ export function GridPopup({ params }: { params: URLSearchParams }): React.JSX.El
   const [fullscreen, setFullscreen] = useState(false)
   const [clickThrough, setClickThrough] = useState(false)
   const liveGridRef = useRef<HTMLDivElement>(null)
+  const workspaceRef = useRef<HTMLDivElement>(null)
   const [iceConfig, setIceConfig] = useState(() =>
     readJson(STORAGE_KEYS.ice, parseIceConfig, DEFAULT_ICE_CONFIG)
   )
@@ -37,6 +38,29 @@ export function GridPopup({ params }: { params: URLSearchParams }): React.JSX.El
 
   useEffect(() => window.api.onStreamWindowPointerMode(setClickThrough), [])
   useEffect(() => window.api.onStreamWindowFullscreen(setFullscreen), [])
+
+  // Report the window size the content needs so main can grow the window
+  // instead of showing scrollbars.
+  useEffect(() => {
+    const el = workspaceRef.current
+    if (!el) return
+    const report = (): void => {
+      const toolbar = el.parentElement?.querySelector('header')
+      const dw = el.scrollWidth - el.clientWidth
+      const dh = el.scrollHeight - el.clientHeight
+      // Only the missing space is reported, so growing converges instead of
+      // looping (+22 covers the workspace and card paddings).
+      if (dw <= 0 && dh <= 0) return
+      void window.api.gridWindowFit({
+        width: el.clientWidth + Math.max(dw, 0) + 22,
+        height: el.clientHeight + Math.max(dh, 0) + 22 + (toolbar?.offsetHeight ?? 34)
+      })
+    }
+    const observer = new ResizeObserver(report)
+    observer.observe(el)
+    report()
+    return () => observer.disconnect()
+  }, [streams])
 
   useEffect(() => {
     const onStorage = (event: StorageEvent): void => {
@@ -98,13 +122,55 @@ export function GridPopup({ params }: { params: URLSearchParams }): React.JSX.El
     void window.api.gridWindowAction({ type: 'reorder', id, targetId })
   }
 
+  // Number of tiles on the first row = the current arrangement, kept by fit.
+  const currentColumns = (grid: HTMLElement): number => {
+    const tiles = Array.from(grid.children) as HTMLElement[]
+    if (!tiles.length) return 1
+    const top = tiles[0].offsetTop
+    let count = 0
+    for (const tile of tiles) {
+      if (tile.offsetTop !== top) break
+      count++
+    }
+    return Math.max(1, count)
+  }
+
   const fit = (): void => {
     const grid = liveGridRef.current
     if (!grid) return
-    const size = fitLiveTiles(grid, streams)
+    const size = fitLiveTiles(grid, streams, currentColumns(grid))
     if (!size) return
     setStreams((current) => current.map((stream) => ({ ...stream, size })))
     void window.api.gridWindowAction({ type: 'fit', size })
+    // Once the tiles are adapted, trim the window to their real extent so no
+    // empty band is left on the side the fit did not use. The timeout waits
+    // for React to render the new tile sizes before measuring.
+    setTimeout(() => {
+      const tiles = Array.from(grid.children) as HTMLElement[]
+      let naturalWidth = 0
+      let rowTop = Number.NaN
+      let rowLeft = Number.NaN
+      let rowRight = Number.NaN
+      for (const tile of tiles) {
+        if (tile.offsetTop !== rowTop) {
+          if (!Number.isNaN(rowLeft))
+            naturalWidth = Math.max(naturalWidth, rowRight - rowLeft)
+          rowTop = tile.offsetTop
+          rowLeft = tile.offsetLeft
+          rowRight = tile.offsetLeft + tile.offsetWidth
+        }
+        rowRight = Math.max(rowRight, tile.offsetLeft + tile.offsetWidth)
+      }
+      if (!Number.isNaN(rowLeft)) naturalWidth = Math.max(naturalWidth, rowRight - rowLeft)
+      const toolbar = grid.closest('.grid-popup')?.querySelector('header')
+      void window.api.gridWindowFit(
+        {
+          width: naturalWidth + 60,
+          height: grid.offsetHeight + 22 + (toolbar?.offsetHeight ?? 34)
+        },
+        true
+      )
+    })
   }
 
   const reset = (): void => {
@@ -117,7 +183,7 @@ export function GridPopup({ params }: { params: URLSearchParams }): React.JSX.El
   return (
     <main className="popup-app grid-popup">
       <header className="grid-popup-toolbar">
-        <strong>{t('tabs.live')}</strong>
+        <div className="grid-toolbar-drag" />
         {clickThrough ? (
           <div className="grid-popup-lock" title={t('stream.lockedHint')}>
             <Icon name="lock" size={13} />
@@ -148,6 +214,13 @@ export function GridPopup({ params }: { params: URLSearchParams }): React.JSX.El
               aria-label={t('live.stopAll')}
             >
               <Icon name="stop" size={15} />
+            </button>
+            <button
+              onClick={() => void window.api.gridWindowSplit()}
+              title={t('grid.split')}
+              aria-label={t('grid.split')}
+            >
+              <Icon name="detach" size={15} />
             </button>
             <button
               onClick={() => void window.api.closeGridWindow(true)}
@@ -186,7 +259,7 @@ export function GridPopup({ params }: { params: URLSearchParams }): React.JSX.El
           </div>
         )}
       </header>
-      <div className="live-popup-workspace">
+      <div className="live-popup-workspace" ref={workspaceRef}>
         {streams.length ? (
           <LiveGrid
             gridRef={liveGridRef}

@@ -66,6 +66,16 @@ ticking "Keep above" in the KDE menu updates the app's pin.
   (GNOME, X11 window managers) the section is inert and pinning falls back to
   Electron's always-on-top.
 
+## Floating grid miniatures
+
+The Library offers two launch modes for the selected streams: **Launch as
+miniatures** (one floating window per stream) and **Launch as grid miniatures**
+(one floating grid window holding all of them). Launching into a grid again
+adds the new streams to the already-open grid instead of replacing it. The grid
+window can be **split back** into one window per stream from its toolbar, keeps
+its tiles on the current arrangement when refitting, and trims its size to the
+tiles so no empty band or scrollbar is left.
+
 ## Other Linux adaptations
 
 - **HEVC** : Chromium disables VA-API on NVIDIA GPUs by default; the app

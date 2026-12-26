@@ -6,14 +6,29 @@
 }
 
 .grid-popup-toolbar {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   flex: 0 0 auto;
   min-height: 34px;
   gap: 8px;
   padding: 0 4px;
+  -webkit-app-region: no-drag;
+}
+
+/* Left empty area still drags the window. */
+.grid-toolbar-drag {
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-height: 34px;
   -webkit-app-region: drag;
+}
+
+/* Buttons must receive mouse events, so they opt out of the drag region. */
+.grid-popup-toolbar .popup-window-actions,
+.grid-popup-toolbar .grid-popup-lock {
+  -webkit-app-region: no-drag;
 }
 
 .grid-popup-toolbar strong {

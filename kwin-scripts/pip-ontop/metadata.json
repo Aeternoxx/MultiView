@@ -1,0 +1,10 @@
+{
+  "KPackageStructure": "KWin/Script",
+  "KPlugin": {
+    "Id": "pip-ontop",
+    "Name": "PIP on top",
+    "Description": "Keep browser Picture-in-Picture windows above other windows",
+    "Version": "1.0"
+  },
+  "X-KDE-PluginInfo-Name": "pip-ontop"
+}

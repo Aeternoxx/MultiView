@@ -12,7 +12,8 @@ import type { GridWindowStream, GridWindowTileSize } from '@shared/types'
 
 export function fitLiveTiles(
   grid: HTMLElement,
-  streams: GridWindowStream[]
+  streams: GridWindowStream[],
+  columns?: number
 ): GridWindowTileSize | null {
   if (!streams.length) return null
   const rect = grid.getBoundingClientRect()
@@ -26,9 +27,11 @@ export function fitLiveTiles(
   const availableHeight = Math.max(MIN_TILE_HEIGHT, bottom - rect.top - padding - 6)
   const avgRatio = streams.reduce((sum, stream) => sum + stream.aspectRatio, 0) / streams.length
   let best: { width: number; area: number } | null = null
-  for (let columns = 1; columns <= streams.length; columns++) {
-    const rows = Math.ceil(streams.length / columns)
-    const cellWidth = (rect.width - (columns - 1) * columnGap) / columns
+  const from = columns ?? 1
+  const to = columns ?? streams.length
+  for (let cols = from; cols <= to; cols++) {
+    const rows = Math.ceil(streams.length / cols)
+    const cellWidth = (rect.width - (cols - 1) * columnGap) / cols
     const cellHeight = (availableHeight - (rows - 1) * rowGap) / rows
     if (cellWidth < MIN_TILE_WIDTH || cellHeight < MIN_TILE_HEIGHT) continue
     const width = Math.min(cellWidth, cellHeight * avgRatio)

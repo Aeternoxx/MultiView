@@ -539,6 +539,42 @@ export function updateGridWindow(streams: GridWindowStream[]): void {
   entry.window.webContents.send('grid-window-streams', streams)
 }
 
+/** Splits an open grid window into one floating window per stream. */
+export function splitGridToWindows(): void {
+  const entry = liveGridWindow
+  if (!entry || entry.window.isDestroyed()) return
+  const streams = entry.streams
+  liveGridWindow = null
+  entry.window.close()
+  for (const stream of streams) {
+    openStreamWindow({
+      id: stream.id,
+      name: stream.name,
+      url: stream.url,
+      volume: stream.audio.volume,
+      muted: stream.audio.muted,
+      pinned: true
+    })
+  }
+}
+
+/** Adds streams to an open grid window, or opens one when none exists. */
+export function launchGridWindow(streams: GridWindowStream[]): void {
+  const existing = liveGridWindow
+  if (existing && !existing.window.isDestroyed()) {
+    const merged = [
+      ...existing.streams,
+      ...streams.filter((stream) => !existing.streams.some((e) => e.id === stream.id))
+    ]
+    existing.streams = merged
+    updateGridWindow(merged)
+    existing.window.show()
+    existing.window.focus()
+    return
+  }
+  openGridWindow(streams)
+}
+
 export function openGridWindow(streams: GridWindowStream[]): void {
   const existing = liveGridWindow
   if (existing && !existing.window.isDestroyed()) {
@@ -580,6 +616,7 @@ export function openGridWindow(streams: GridWindowStream[]): void {
   liveGridWindow = entry
   initializeFloatingWindow(entry)
   syncKwinPinned()
+  startHoverPolling()
 
   const persistBounds = (): void => {
     if (window.isMinimized() || window.isMaximized() || window.isFullScreen()) return
@@ -631,6 +668,23 @@ export function setGridWindowPinned(pinned: boolean): void {
   entry.window.setSkipTaskbar(pinned)
   applyPointerMode()
   syncKwinPinned()
+}
+
+/**
+ * Sizes the grid window to its content. With `exact` it sets the given size
+ * (clamped), trimming the empty space left by a fit; otherwise it only grows
+ * so scrollbars never appear.
+ */
+export function fitGridWindow(size: { width: number; height: number }, exact = false): void {
+  const entry = liveGridWindow
+  if (!entry || entry.window.isDestroyed()) return
+  const [cw, ch] = entry.window.getContentSize()
+  const area = screen.getPrimaryDisplay().workAreaSize
+  const width = Math.min(area.width, Math.max(360, Math.round(size.width)))
+  const height = Math.min(area.height, Math.max(230, Math.round(size.height)))
+  if (!exact && width <= cw && height <= ch) return
+  if (Math.abs(width - cw) < 8 && Math.abs(height - ch) < 8) return
+  entry.window.setContentSize(width, height)
 }
 
 export function toggleGridWindowFullscreen(): void {
@@ -775,7 +829,8 @@ function pollStreamWindowHover(): void {
     lastCursorMovedAt = Date.now()
   }
 
-  for (const entry of floatingWindows()) {
+  const entries = liveGridWindow ? [...floatingWindows(), liveGridWindow] : floatingWindows()
+  for (const entry of entries) {
     const { window } = entry
     if (window.isDestroyed()) continue
 

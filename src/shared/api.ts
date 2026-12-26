@@ -21,12 +21,15 @@ export type MultiviewApi = {
   setMainMinimumWidth: (width: number) => Promise<void>
   openStreamWindow: (stream: StreamWindowPayload) => Promise<void>
   openGridWindow: (streams: GridWindowStream[]) => Promise<void>
+  gridWindowLaunch: (streams: GridWindowStream[]) => Promise<void>
+  gridWindowSplit: () => Promise<void>
   updateGridWindow: (streams: GridWindowStream[]) => Promise<void>
   getGridWindowStreams: () => Promise<GridWindowStream[]>
   closeGridWindow: (returnToApp: boolean) => Promise<void>
   setGridWindowPinned: (pinned: boolean) => Promise<void>
   toggleGridWindowFullscreen: () => Promise<void>
   gridWindowAction: (action: GridWindowAction) => Promise<void>
+  gridWindowFit: (size: { width: number; height: number }, exact?: boolean) => Promise<void>
   onGridWindowStreams: (callback: (streams: GridWindowStream[]) => void) => () => void
   onGridWindowClosed: (callback: (returned: boolean) => void) => () => void
   onGridWindowAction: (callback: (action: GridWindowAction) => void) => () => void

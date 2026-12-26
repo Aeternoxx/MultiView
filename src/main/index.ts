@@ -47,6 +47,9 @@ import {
   setStreamPinned,
   setGridWindowPinned,
   toggleGridWindowFullscreen,
+  fitGridWindow,
+  launchGridWindow,
+  splitGridToWindows,
   toggleStreamFullscreen,
   updateGridWindow,
   updateStreamWindow
@@ -337,6 +340,18 @@ function registerIpcHandlers(): void {
     openGridWindow(streams)
   })
 
+  handle('grid-window-launch', (event, payload: unknown) => {
+    if (event.sender.id !== getMainWindow()?.webContents.id) return
+    const streams = sanitizeGridStreams(payload)
+    if (!streams?.length) throw new Error('invalid-grid-streams')
+    launchGridWindow(streams)
+  })
+
+  handle('grid-window-split', (event) => {
+    if (!isGridWindowSender(event.sender.id)) return
+    splitGridToWindows()
+  })
+
   handle('update-grid-window', (event, payload: unknown) => {
     if (event.sender.id !== getMainWindow()?.webContents.id) return
     const streams = sanitizeGridStreams(payload)
@@ -384,6 +399,15 @@ function registerIpcHandlers(): void {
       else return
     }
     sendToMain('grid-window-action', update)
+  })
+
+  // The grid reports the window size its content needs; main grows the window
+  // only when scrollbars would appear.
+  handle('grid-window-fit', (event, size: unknown, exact: unknown) => {
+    if (!isGridWindowSender(event.sender.id) || !size || typeof size !== 'object') return
+    const { width, height } = size as Record<string, unknown>
+    if (typeof width !== 'number' || typeof height !== 'number') return
+    fitGridWindow({ width, height }, exact === true)
   })
 
   handle('close-stream-window', (_event, id: unknown) => {
