@@ -23,6 +23,7 @@ export type MultiviewApi = {
   openGridWindow: (streams: GridWindowStream[]) => Promise<void>
   gridWindowLaunch: (streams: GridWindowStream[]) => Promise<void>
   gridWindowSplit: () => Promise<void>
+  setMainFullscreen: (on: boolean) => Promise<void>
   updateGridWindow: (streams: GridWindowStream[]) => Promise<void>
   getGridWindowStreams: () => Promise<GridWindowStream[]>
   closeGridWindow: (returnToApp: boolean) => Promise<void>

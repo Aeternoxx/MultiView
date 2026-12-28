@@ -133,6 +133,8 @@ export const fr = {
   'library.launchMiniHint': 'Lancer les flux sélectionnés directement en vignettes flottantes',
   'library.launchMiniGrid': 'Lancer en miniature grid',
   'library.launchMiniGridHint': 'Lancer les flux sélectionnés dans une seule fenêtre-grille flottante',
+  'live.theater': 'Plein écran',
+  'live.theaterExit': 'Quitter le plein écran',
   'grid.split': 'Séparer en une fenêtre par flux',
   'library.selectedCount': '{count} sélectionné(s)',
   'library.selectFor': 'Sélectionner {name}',

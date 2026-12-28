@@ -12,6 +12,7 @@ import type {
   AudioState,
   GridWindowAction,
   GridWindowStream,
+  GridWindowTileSize,
   Stream
 } from '@shared/types'
 import { useI18n, type TranslationKey } from '../i18n'
@@ -90,6 +91,10 @@ export function MainApp(): React.JSX.Element {
     const requested = new URLSearchParams(window.location.search).get('view')
     return requested === 'live' || requested === 'broadcast' ? requested : 'library'
   })
+  const [theater, setTheater] = useState(false)
+  const [theaterHot, setTheaterHot] = useState(false)
+  const theaterHotTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const preTheaterSizes = useRef<Record<string, GridWindowTileSize> | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [liveFloating, setLiveFloating] = useState(false)
   const [streamDialog, setStreamDialog] = useState<StreamDialogState | null>(null)
@@ -654,9 +659,35 @@ export function MainApp(): React.JSX.Element {
     }
   }, [])
 
+  // In theater mode the window is fullscreen, so refit the tiles to it.
+  useEffect(() => {
+    if (theater) {
+      const frame = requestAnimationFrame(() => autoFitLiveGrid())
+      return () => cancelAnimationFrame(frame)
+    }
+    // Leaving theater: restore the tile sizes we had before.
+    if (preTheaterSizes.current) {
+      setTileSizes(preTheaterSizes.current)
+      preTheaterSizes.current = null
+    }
+    return undefined
+  }, [theater, autoFitLiveGrid, setTileSizes])
+
   return (
-    <main className="app">
+    <main
+      className={`app${theater ? ' is-theater' : ''}`}
+      onMouseMove={
+        theater
+          ? () => {
+              setTheaterHot(true)
+              if (theaterHotTimer.current) clearTimeout(theaterHotTimer.current)
+              theaterHotTimer.current = setTimeout(() => setTheaterHot(false), 2000)
+            }
+          : undefined
+      }
+    >
       <div className="view-frame">
+        {!theater && (
         <TopBar
           broadcast={broadcast}
           view={view}
@@ -666,6 +697,23 @@ export function MainApp(): React.JSX.Element {
             setSettingsOpen(true)
           }}
         />
+        )}
+
+        {theater && (
+          <button
+            className={`theater-exit${theaterHot ? ' is-hot' : ''}`}
+            type="button"
+            onClick={() => {
+              setTheater(false)
+              void window.api.setMainFullscreen(false)
+            }}
+            title={t('live.theaterExit')}
+            aria-label={t('live.theaterExit')}
+          >
+            <Icon name="exitFullscreen" size={16} />
+            <span>{t('live.theaterExit')}</span>
+          </button>
+        )}
 
         <div className="view-pane">
           <section className="workspace" hidden={view !== 'library'}>
@@ -817,6 +865,20 @@ export function MainApp(): React.JSX.Element {
                 >
                   <Icon name={liveFloating ? 'back' : 'detach'} size={14} />
                   {t(liveFloating ? 'stream.detached.return' : 'live.float')}
+                </button>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  onClick={() => {
+                    preTheaterSizes.current = tileSizes
+                    setTheater(true)
+                    void window.api.setMainFullscreen(true)
+                  }}
+                  title={t('live.theater')}
+                  aria-label={t('live.theater')}
+                >
+                  <Icon name="fullscreen" size={14} />
+                  <span>{t('live.theater')}</span>
                 </button>
                 {liveIds.length > 0 && (
                   <>

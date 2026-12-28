@@ -135,6 +135,8 @@ export const en: Record<keyof typeof fr, string> = {
   'library.launchMiniHint': 'Launch the selected streams directly as floating miniatures',
   'library.launchMiniGrid': 'Launch as grid miniatures',
   'library.launchMiniGridHint': 'Launch the selected streams in a single floating grid window',
+  'live.theater': 'Fullscreen',
+  'live.theaterExit': 'Exit fullscreen',
   'grid.split': 'Split into one window per stream',
   'library.selectedCount': '{count} selected',
   'library.selectFor': 'Select {name}',

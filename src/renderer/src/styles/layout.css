@@ -869,3 +869,58 @@
     gap: 2px;
   }
 }
+
+/* Theater mode: only the live streams, no chrome; exit button on hover. */
+.app.is-theater .view-frame {
+  padding: 0;
+}
+
+.app.is-theater .section-heading {
+  display: none;
+}
+
+.theater-exit {
+  position: fixed;
+  top: 10px;
+  right: 10px;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: 34px;
+  padding: 0 10px;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgb(5 6 9 / 70%);
+  color: var(--text-soft);
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.theater-exit:hover,
+.theater-exit:focus-visible,
+.theater-exit.is-hot {
+  opacity: 1;
+}
+
+/* Theater mode also hides the bottom bar. */
+.app.is-theater footer {
+  display: none;
+}
+
+/* Theater mode: pure black background. */
+.app.is-theater,
+.app.is-theater .view-frame,
+.app.is-theater .view-pane,
+.app.is-theater .workspace {
+  background: #000;
+}
+
+/* Theater mode: no border around the window. */
+.app.is-theater,
+.app.is-theater .view-frame,
+.app.is-theater .view-pane {
+  border: 0;
+}

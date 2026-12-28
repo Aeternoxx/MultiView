@@ -90,3 +90,11 @@ tiles so no empty band or scrollbar is left.
 - **Updater** : AppImage and Debian packages support the Linux update manifest.
 - **Launch flag** : `--view=broadcast|live` opens the app straight on a tab
   (used for the screenshots above).
+
+## Theater fullscreen
+
+The Live tab has a **Fullscreen** button that puts the app in a black,
+borderless theater mode showing only the launched streams (no top bar, no
+bottom bar), refitting the tiles to the screen. An **Exit fullscreen** button
+appears on mouse movement and fades out after 2 s of stillness; leaving the
+mode restores the previous tile sizes.

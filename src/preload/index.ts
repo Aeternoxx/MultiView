@@ -14,6 +14,7 @@ const api: MultiviewApi = {
   openGridWindow: (streams) => ipcRenderer.invoke('open-grid-window', streams),
   gridWindowLaunch: (streams) => ipcRenderer.invoke('grid-window-launch', streams),
   gridWindowSplit: () => ipcRenderer.invoke('grid-window-split'),
+  setMainFullscreen: (on) => ipcRenderer.invoke('set-main-fullscreen', on),
   updateGridWindow: (streams) => ipcRenderer.invoke('update-grid-window', streams),
   getGridWindowStreams: () => ipcRenderer.invoke('get-grid-window-streams'),
   closeGridWindow: (returnToApp) => ipcRenderer.invoke('close-grid-window', returnToApp),

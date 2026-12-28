@@ -352,6 +352,11 @@ function registerIpcHandlers(): void {
     splitGridToWindows()
   })
 
+  handle('set-main-fullscreen', (_event, on: unknown) => {
+    const main = getMainWindow()
+    if (main && !main.isDestroyed()) main.setFullScreen(on === true)
+  })
+
   handle('update-grid-window', (event, payload: unknown) => {
     if (event.sender.id !== getMainWindow()?.webContents.id) return
     const streams = sanitizeGridStreams(payload)
