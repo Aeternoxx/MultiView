@@ -46,8 +46,8 @@ let mainWindow: BrowserWindow | null = null
 let mainMinimized = false
 
 /** Main window chassis minimum: wide enough for a default tile and the padding. */
-const MAIN_MIN_WIDTH = 720
-const MAIN_MIN_HEIGHT = 520
+const MAIN_MIN_WIDTH = 320
+const MAIN_MIN_HEIGHT = 320
 
 /** The cursor is polled so the popup controls also react over the drag region. */
 const HOVER_POLL_MS = 80
@@ -306,10 +306,12 @@ export function setMainMinimumWidth(width: number): void {
   if (!window || !Number.isFinite(width)) return
 
   const [, minHeight] = window.getMinimumSize()
-  const { workAreaSize } = screen.getDisplayMatching(window.getBounds())
-  const nextWidth = Math.round(Math.min(Math.max(width, MAIN_MIN_WIDTH), workAreaSize.width))
+  const current = window.getMinimumSize()[0]
+  // Only ever lower the minimum so the window stays freely resizable; a wide
+  // tile must not lock the window off shrinking.
+  const nextWidth = Math.round(Math.min(width, current))
 
-  if (nextWidth === window.getMinimumSize()[0]) return
+  if (nextWidth === current) return
 
   window.setMinimumSize(nextWidth, minHeight)
 }
